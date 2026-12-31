@@ -8,7 +8,7 @@ Phase 2 implementation and verification in progress; Phase 3 platform administra
 ## Run
 Node.js 22+ and npm are required.
 1. `npm ci`
-2. Copy `.env.example` to `.env.local` and configure a dedicated MongoDB replica set (Atlas works), APP_URL and SMTP credentials. Never commit secrets.
+2. Copy `.env.example` to `.env.local` and configure a dedicated MongoDB replica set (Atlas works), explicit MONGODB_DB_NAME=siteledger_dev, APP_URL and SMTP credentials. Run `npm run db:check` to verify the selected database connection. See [Atlas database setup](docs/database-setup.md). Never commit secrets.
 3. `npm run dev` and open http://localhost:3000. The public, read-only `/preview` route shows the workspace layout with explicitly labeled sample data; it never bypasses authentication.
 4. `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, then `npm run smoke`.
 

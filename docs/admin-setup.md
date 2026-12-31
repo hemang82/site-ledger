@@ -1,6 +1,6 @@
 # Platform administrator setup (development)
 
-Use a dedicated development database on a MongoDB replica set and a test SMTP server. Configure APP_URL, MONGODB_URI, SMTP_URL and MAIL_FROM in the private local environment. No credentials are supplied in this repository.
+Use a dedicated development database on a MongoDB replica set and a test SMTP server. Configure APP_URL, MONGODB_URI, MONGODB_DB_NAME, SMTP_URL and MAIL_FROM in the private local environment. No credentials are supplied in this repository.
 
 ## Bootstrap (operator only)
 
