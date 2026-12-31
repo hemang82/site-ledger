@@ -12,10 +12,10 @@ try {
     await delay(250);
   }
   assert(ready,"Server did not become ready");
-  for(const path of ["/","/login","/register","/manifest.webmanifest","/api/health"]){
+  for(const path of ["/","/login","/register","/forgot-password","/reset-password","/accept-invite","/preview","/manifest.webmanifest","/api/health"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,200,path);
   }
-  for(const path of ["/workspace","/workspace/roles"]){
+  for(const path of ["/workspace","/workspace/roles","/workspace/team"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
   }
   const res=await fetch(origin,{headers:{Cookie:"sl_lang=gu"}});

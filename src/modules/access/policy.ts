@@ -7,6 +7,7 @@ export const permissions = [
   "team.view","roles.manage","subscription.manage","company.manage"
 ] as const;
 export type Permission = typeof permissions[number];
+export const delegablePermissions=permissions.filter(p=>p!=="roles.manage"&&p!=="subscription.manage"&&p!=="company.manage");
 export function isPermission(value: string): value is Permission {
   return (permissions as readonly string[]).includes(value);
 }

@@ -3,7 +3,7 @@ import {Schema,model,models,type Model,type InferSchemaType} from "mongoose";
 const oid=Schema.Types.ObjectId;
 const userSchema=new Schema({
   name:{type:String,required:true},email:{type:String,required:true,unique:true},
-  passwordHash:{type:String,required:true,select:false},verifiedAt:Date,
+  passwordHash:{type:String,required:true,select:false},verifiedAt:Date,authVersion:{type:Number,default:0},
   status:{type:String,enum:["active","blocked"],default:"active"},
   platformRole:{type:String,enum:["user","super_admin"],default:"user"},
 },{timestamps:true});
@@ -25,7 +25,7 @@ const membershipSchema=new Schema({
 membershipSchema.index({organizationId:1,userId:1},{unique:true});
 membershipSchema.index({userId:1,status:1});
 const sessionSchema=new Schema({
-  userId:{type:oid,required:true,index:true},tokenHash:{type:String,required:true,unique:true},
+  userId:{type:oid,required:true,index:true},authVersion:{type:Number,default:0},tokenHash:{type:String,required:true,unique:true},
   expiresAt:{type:Date,required:true}
 },{timestamps:true});
 sessionSchema.index({expiresAt:1},{expireAfterSeconds:0});
@@ -34,6 +34,17 @@ const verificationSchema=new Schema({
   expiresAt:{type:Date,required:true}
 });
 verificationSchema.index({expiresAt:1},{expireAfterSeconds:0});
+const resetSchema=new Schema({
+  userId:{type:oid,required:true,unique:true},tokenHash:{type:String,required:true,unique:true},expiresAt:{type:Date,required:true}
+});
+resetSchema.index({expiresAt:1},{expireAfterSeconds:0});
+const invitationSchema=new Schema({
+ organizationId:{type:oid,required:true},email:{type:String,required:true},roleId:{type:oid,required:true},
+ tokenHash:{type:String,required:true,unique:true},expiresAt:{type:Date,required:true},
+ invitedBy:{type:oid,required:true}
+},{timestamps:true});
+invitationSchema.index({organizationId:1,email:1},{unique:true});
+invitationSchema.index({expiresAt:1},{expireAfterSeconds:0});
 const throttleSchema=new Schema({
   _id:{type:String,required:true},count:{type:Number,required:true},expiresAt:{type:Date,required:true}
 });
@@ -51,8 +62,10 @@ export const Role=getModel("Role",roleSchema,"roles");
 export const Membership=getModel("Membership",membershipSchema,"organization_members");
 export const Session=getModel("Session",sessionSchema,"sessions");
 export const Verification=getModel("Verification",verificationSchema,"auth_tokens");
+export const PasswordReset=getModel("PasswordReset",resetSchema,"password_resets");
+export const Invitation=getModel("Invitation",invitationSchema,"invitations");
 export const Throttle=getModel("Throttle",throttleSchema,"auth_throttles");
 export const Audit=getModel("Audit",auditSchema,"audit_logs");
 export async function ensureAuthIndexes() {
-  await Promise.all([User,Organization,Role,Membership,Session,Verification,Throttle,Audit].map(m=>m.init()));
+  await Promise.all([User,Organization,Role,Membership,Session,Verification,PasswordReset,Invitation,Throttle,Audit].map(m=>m.init()));
 }

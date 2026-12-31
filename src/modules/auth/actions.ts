@@ -1,18 +1,13 @@
 "use server";
 import {redirect} from "next/navigation";
 import {connectDB} from "@/lib/db";
-import {User,Organization,Membership,Verification,Throttle,ensureAuthIndexes} from "./models";
+import {User,Organization,Membership,Verification,ensureAuthIndexes} from "./models";
 import {hashPassword,verifyPassword,digestToken,newToken} from "./crypto";
 import {loginSchema,registerSchema,emailSchema} from "./validation";
 import {startSession,endSession} from "./session";
+import {limit} from "./throttle";
 import {mailConfigured,sendVerification} from "./mail";
 const dummy="scrypt-v1:"+"0".repeat(32)+":"+"0".repeat(128);
-async function limit(scope:string,identifier:string,max:number){
-  const window=Math.floor(Date.now()/300000);
-  const id=digestToken(scope+":"+identifier+":"+window);
-  const entry=await Throttle.findOneAndUpdate({_id:id},{$inc:{count:1},$setOnInsert:{expiresAt:new Date((window+2)*300000)}},{upsert:true,new:true});
-  return entry.count<=max;
-}
 async function issueVerification(userId:string,email:string){
   const raw=newToken();
   await Verification.findOneAndUpdate({userId},{$set:{tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+3600000)}},{upsert:true});
@@ -81,7 +76,7 @@ export async function login(_:string,form:FormData):Promise<string>{
     const user=await User.findOne({email}).select("+passwordHash");
     const valid=await verifyPassword(password,user?.passwordHash??dummy);
     if(!valid||!user||!user.verifiedAt||user.status!=="active")return "invalid_login";
-    await startSession(String(user._id));
+    await startSession(String(user._id),user.authVersion??0);
   }catch{return "unavailable";}
   redirect("/workspace");
 }

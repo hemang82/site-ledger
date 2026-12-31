@@ -13,3 +13,14 @@ export async function sendVerification(email:string,token:string) {
     text:"Confirm your email address: "+url.toString()+"\nThis link expires in 60 minutes."
   });
 }
+
+export async function sendAccountLink(email:string,token:string,purpose:"reset"|"invite"){
+ const {SMTP_URL,MAIL_FROM,APP_URL}=process.env;
+ if(!SMTP_URL||!MAIL_FROM||!APP_URL)throw new Error("Email not configured");
+ const url=new URL(purpose==="reset"?"/reset-password":"/accept-invite",APP_URL);
+ url.searchParams.set("token",token);
+ await nodemailer.createTransport(SMTP_URL,{disableFileAccess:true,disableUrlAccess:true}).sendMail({
+  from:MAIL_FROM,to:email,subject:purpose==="reset"?"Reset your SiteLedger password":"You have been invited to SiteLedger",
+  text:(purpose==="reset"?"Reset your password (expires in 30 minutes): ":"Accept your workspace invitation (expires in 48 hours): ")+url.toString()
+ });
+}
