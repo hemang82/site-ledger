@@ -101,5 +101,19 @@
   "company_setup": "Company setup",
   "organization_desc": "Company status and current access",
   "account": "Account",
-  "account_desc": "Your verified sign-in identity."
+  "account_desc": "Your verified sign-in identity.",
+  "platform_admin": "Platform administration",
+  "admin_login": "Admin sign in",
+  "authenticator_code": "Authenticator code",
+  "admin_security": "Dedicated platform accounts require a password and a six-digit authenticator code.",
+  "companies": "Companies",
+  "company_onboarding_desc": "Invite a company owner to securely set up a pending workspace. Subscription activation is separate.",
+  "owner_email": "Owner email",
+  "invite_owner": "Invite company owner",
+  "company_error": "Unable to complete company onboarding. Check the details and try again.",
+  "company_saved": "Company onboarding updated.",
+  "accept_company": "Accept company invitation",
+  "no_companies": "No companies registered yet.",
+  "suspended": "Suspended",
+  "recent_100": "Showing up to 100 latest records."
 }

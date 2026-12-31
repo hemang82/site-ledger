@@ -12,12 +12,13 @@ try {
     await delay(250);
   }
   assert(ready,"Server did not become ready");
-  for(const path of ["/","/login","/register","/forgot-password","/reset-password","/accept-invite","/preview","/manifest.webmanifest","/api/health"]){
+  for(const path of ["/","/login","/register","/forgot-password","/reset-password","/accept-invite","/accept-company","/admin/login","/preview","/manifest.webmanifest","/api/health"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,200,path);
   }
   for(const path of ["/workspace","/workspace/roles","/workspace/team"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
   }
+  for(const path of ["/admin","/admin/companies"]){const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/admin/login");}
   const res=await fetch(origin,{headers:{Cookie:"sl_lang=gu"}});
   assert.match(await res.text(),/lang="gu"/);
   const health=await fetch(origin+"/api/health");assert.equal((await health.json()).service,"siteledger");

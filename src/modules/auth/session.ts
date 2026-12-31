@@ -8,14 +8,15 @@ import {canAccess,type Permission} from "../access/policy";
 const COOKIE="siteledger_session";
 export const TENANT_COOKIE="siteledger_org";
 const maxAge=60*60*24*7;
-export async function startSession(userId:string,authVersion=0) {
+export async function startSession(userId:string,authVersion=0,adminMfa=false) {
+  const lifetime=adminMfa?60*60*8:maxAge;
   const jar=await cookies();
   const old=jar.get(COOKIE)?.value;
   if(old)await Session.deleteOne({tokenHash:digestToken(old)});
   jar.delete(TENANT_COOKIE);
   const raw=newToken();
-  await Session.create({userId,authVersion,tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+maxAge*1000)});
-  (await cookies()).set(COOKIE,raw,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/",maxAge});
+  await Session.create({userId,authVersion,adminMfa,tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+lifetime*1000)});
+  (await cookies()).set(COOKIE,raw,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/",maxAge:lifetime});
 }
 export async function endSession(){
   const jar=await cookies();
@@ -31,11 +32,12 @@ export async function getViewer(){
   const session=await Session.findOne({tokenHash:digestToken(token),expiresAt:{$gt:new Date()}}).lean();
   if(!session)return null;
   const user=await User.findOne({_id:session.userId,status:"active",verifiedAt:{$type:"date"}}).lean();
-  return user&&(user.authVersion??0)===(session.authVersion??0)?user:null;
+  return user&&(user.authVersion??0)===(session.authVersion??0)&&(user.platformRole!=="super_admin"||session.adminMfa===true)?user:null;
 }
 export async function requireTenant(organizationId?:string){
   const user=await getViewer();
   if(!user) redirect("/login");
+  if(user.platformRole==="super_admin")redirect("/admin");
   const preferred=organizationId??(await cookies()).get(TENANT_COOKIE)?.value;
   const criteria={userId:user._id,status:"active" as const};
   const eligible=await Organization.find({status:{$in:["active","pending"]},_id:{$in:await Membership.distinct("organizationId",criteria)}}).select("_id").lean();

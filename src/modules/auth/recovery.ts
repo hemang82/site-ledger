@@ -14,7 +14,7 @@ export async function requestReset(_:string,form:FormData):Promise<string>{
  try{
   await connectDB();await ensureAuthIndexes();
   if(!await limit("reset_request","global",100)||!await limit("reset_request",email.data,3))return "too_many";
-  const user=await User.findOne({email:email.data,status:"active",verifiedAt:{$type:"date"}}).lean();
+  const user=await User.findOne({email:email.data,platformRole:{$ne:"super_admin"},status:"active",verifiedAt:{$type:"date"}}).lean();
   if(user){
    const token=newToken();
    await PasswordReset.findOneAndUpdate({userId:user._id},{$set:{tokenHash:digestToken(token),expiresAt:new Date(Date.now()+1800000)}},{upsert:true});
@@ -35,7 +35,7 @@ export async function resetPassword(_:string,form:FormData):Promise<string>{
   const changed=await db.connection.transaction(async session=>{
    const record=await PasswordReset.findOneAndDelete({tokenHash,expiresAt:{$gt:new Date()}},{session});
    if(!record)return false;
-   const updated=await User.updateOne({_id:record.userId,status:"active",verifiedAt:{$type:"date"}},{$set:{passwordHash},$inc:{authVersion:1}},{session});
+   const updated=await User.updateOne({_id:record.userId,platformRole:{$ne:"super_admin"},status:"active",verifiedAt:{$type:"date"}},{$set:{passwordHash},$inc:{authVersion:1}},{session});
    if(updated.matchedCount!==1)return false;
    await Session.deleteMany({userId:record.userId},{session});
    return true;

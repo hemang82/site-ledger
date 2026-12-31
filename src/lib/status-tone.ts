@@ -1,6 +1,6 @@
 /** Present existing action result codes without altering action behavior. */
 export function statusTone(code:string):"success"|"warning"|"danger"|"info" {
- if(["role_saved","role_created","team_saved","invitation_sent"].includes(code))return "success";
+ if(["role_saved","role_created","team_saved","invitation_sent","company_saved"].includes(code))return "success";
  if(["setup_required","too_many","invite_signin"].includes(code))return "warning";
  if(["check_email","reset_sent"].includes(code))return "info";
  return "danger";

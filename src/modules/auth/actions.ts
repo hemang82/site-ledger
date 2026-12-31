@@ -52,14 +52,19 @@ export async function resendVerification(_:string,form:FormData):Promise<string>
 }
 export async function verifyEmail(_:string,form:FormData):Promise<string>{
   const raw=form.get("token");
-  if(typeof raw!=="string"||! /^[A-Za-z0-9_-]{43}$/.test(raw))return "invalid_token";
+  const password=form.get("password");
+  if(typeof raw!=="string"||! /^[A-Za-z0-9_-]{43}$/.test(raw)||typeof password!=="string"||password.length<1||password.length>128)return "invalid_token";
   try{
     const db=await connectDB();await ensureAuthIndexes();
     if(!await limit("verify","global",300))return "too_many";
+    const record=await Verification.findOne({tokenHash:digestToken(raw),expiresAt:{$gt:new Date()}}).lean();
+    if(!record||!await limit("verify_account",String(record.userId),8))return "invalid_token";
+    const user=await User.findOne({_id:record.userId,status:"active",platformRole:{$ne:"super_admin"}}).select("+passwordHash");
+    if(!user||!await verifyPassword(password,user.passwordHash))return "invalid_login";
     const result=await db.connection.transaction(async session=>{
       const verification=await Verification.findOneAndDelete({tokenHash:digestToken(raw),expiresAt:{$gt:new Date()}},{session});
       if(!verification)return false;
-      const updated=await User.updateOne({_id:verification.userId,status:"active"},{$set:{verifiedAt:new Date()}},{session});
+      const updated=await User.updateOne({_id:verification.userId,status:"active",passwordHash:user.passwordHash,platformRole:{$ne:"super_admin"}},{$set:{verifiedAt:new Date()}},{session});
       return updated.matchedCount===1;
     });
     if(!result)return "invalid_token";
@@ -75,7 +80,7 @@ export async function login(_:string,form:FormData):Promise<string>{
     if(!await limit("login","global",300)||!await limit("login",email,10))return "too_many";
     const user=await User.findOne({email}).select("+passwordHash");
     const valid=await verifyPassword(password,user?.passwordHash??dummy);
-    if(!valid||!user||!user.verifiedAt||user.status!=="active")return "invalid_login";
+    if(!valid||!user||!user.verifiedAt||user.status!=="active"||user.platformRole==="super_admin")return "invalid_login";
     await startSession(String(user._id),user.authVersion??0);
   }catch{return "unavailable";}
   redirect("/workspace");

@@ -8,8 +8,12 @@
 - Custom roles create/edit, allowlisted permissions, staff role assignment and activation/deactivation; prevent changing owner membership. Owner-only management permissions are not delegable. Staff with team.view can view their tenant's team.
 - Design preview uses labeled sample data with no authorization bypass or business mutation.
 
+- Dedicated platform-admin sign-in requires password and TOTP; admin sessions expire after eight hours and a TOTP step cannot be reused. Normal sign-in and email password recovery do not grant admin access.
+- Platform administrators may issue, replace or revoke a company-owner invitation for an email. The recipient chooses their own password (or signs in with a verified existing account); the pending company and owner membership are created transactionally upon acceptance. Admin onboarding events use a separate audit stream.
+- Public email verification requires the original signup password as well as the one-time email token.
+
 ## Outstanding before sign-off
-MongoDB replica-set and SMTP credentials are not configured; full registration, reset, invitation, concurrent session/role changes and cross-tenant integration tests must be run against an isolated database. Admin-created organization onboarding, MFA, network/IP abuse controls, explicit site assignment, fully localized permission names and subscription entitlement remain pending. Expiry policy remains undecided. No business posting endpoints were added.
+MongoDB replica-set and SMTP credentials are not configured; full registration, reset, invitation, concurrent session/role changes and cross-tenant integration tests must be run against an isolated database. Live admin MFA and owner onboarding flows must also be tested. Network/IP abuse controls, admin account recovery/key rotation procedures, explicit site assignment, fully localized permission names and subscription entitlement remain pending. Expiry policy remains undecided. No business posting endpoints were added.
 
 Existing memberships with assigned-only scope stay restricted. New invitations use all-site scope as explicitly indicated in the form; fine-grained site allocation is planned for the Sites module. All owner delegation is intentionally owner-only until the customer approves a delegated administration policy.
 

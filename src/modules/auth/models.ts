@@ -6,10 +6,12 @@ const userSchema=new Schema({
   passwordHash:{type:String,required:true,select:false},verifiedAt:Date,authVersion:{type:Number,default:0},
   status:{type:String,enum:["active","blocked"],default:"active"},
   platformRole:{type:String,enum:["user","super_admin"],default:"user"},
+  adminMfaSecret:{type:String,select:false},adminLastTotpStep:{type:Number,select:false},
 },{timestamps:true});
 const organizationSchema=new Schema({
   name:{type:String,required:true},ownerId:{type:oid,required:true,unique:true},
   status:{type:String,enum:["pending","active","suspended"],default:"pending"},
+  registrationSource:{type:String,enum:["self","admin"],default:"self"},createdBy:{type:oid},
 },{timestamps:true});
 const roleSchema=new Schema({
   organizationId:{type:oid,required:true},name:{type:String,required:true},
@@ -25,7 +27,7 @@ const membershipSchema=new Schema({
 membershipSchema.index({organizationId:1,userId:1},{unique:true});
 membershipSchema.index({userId:1,status:1});
 const sessionSchema=new Schema({
-  userId:{type:oid,required:true,index:true},authVersion:{type:Number,default:0},tokenHash:{type:String,required:true,unique:true},
+  userId:{type:oid,required:true,index:true},authVersion:{type:Number,default:0},adminMfa:{type:Boolean,default:false},tokenHash:{type:String,required:true,unique:true},
   expiresAt:{type:Date,required:true}
 },{timestamps:true});
 sessionSchema.index({expiresAt:1},{expireAfterSeconds:0});

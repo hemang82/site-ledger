@@ -27,6 +27,7 @@ export async function inviteMember(_:string,form:FormData):Promise<string>{
    const role=await Role.findOne({_id:parsed.data.roleId,organizationId:org,active:true}).session(session);
    if(!role)throw new Error("Invalid role");
    const user=await User.findOne({email:parsed.data.email}).session(session);
+   if(user?.platformRole==="super_admin")throw new Error("Platform account not eligible");
    if(user&&await Membership.exists({organizationId:org,userId:user._id}).session(session))throw new Error("Already member");
    const invitation=await Invitation.findOneAndUpdate({organizationId:org,email:parsed.data.email},{$set:{roleId:role._id,tokenHash:digestToken(token),expiresAt:new Date(Date.now()+172800000),invitedBy:ctx.user._id}},{upsert:true,new:true,session});
    await Audit.create([{organizationId:org,actorId:ctx.user._id,action:"invite.issue",entityId:invitation._id}],{session});
@@ -80,6 +81,7 @@ export async function acceptInvitation(_:string,form:FormData):Promise<string>{
   const viewer=await getViewer();
   const existing=await User.findOne({email:invitation.email}).lean();
   if(!invitationIdentity(invitation.email,viewer?.email??null,!!existing))return "invite_signin";
+  if(existing?.platformRole==="super_admin"||viewer?.platformRole==="super_admin")return "no_access";
   if(existing&&(!viewer||String(viewer._id)!==String(existing._id)))return "invite_signin";
   let passwordHash:string|undefined;
   if(!existing){
@@ -92,7 +94,7 @@ export async function acceptInvitation(_:string,form:FormData):Promise<string>{
    if(!await Organization.exists({_id:i.organizationId,status:{$in:["active","pending"]}}).session(session))throw new Error("Unavailable organization");
    if(!await Role.exists({_id:i.roleId,organizationId:i.organizationId,active:true}).session(session))throw new Error("Unavailable role");
    const current=await User.findOne({email:i.email}).session(session);
-   if(current&&(!viewer||String(current._id)!==String(viewer._id)||current.status!=="active"||!current.verifiedAt))throw new Error("Identity changed");
+   if(current&&(!viewer||String(current._id)!==String(viewer._id)||current.status!=="active"||current.platformRole==="super_admin"||!current.verifiedAt))throw new Error("Identity changed");
    if(!current&&!passwordHash)throw new Error("Missing credentials");
    const user=current??(await User.create([{name:parsed.data.name,email:i.email,passwordHash,verifiedAt:new Date()}],{session}))[0];
    if(await Membership.exists({organizationId:i.organizationId,userId:user._id}).session(session))throw new Error("Already member");

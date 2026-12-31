@@ -3,7 +3,7 @@
 India-focused construction management SaaS — Next.js App Router, TypeScript, MongoDB/Mongoose and Tailwind CSS.
 
 ## Development status
-Phase 2 implementation in progress. Public landing, English/Gujarati auth and workspace layouts, email verification, password reset with session revocation, workspace switching, owner-only role creation/editing, invitation and staff assignment/deactivation flows are implemented in code. No financial modules or subscription activation are implemented. PWA manifest is preliminary, not a verified installable PWA.
+Phase 2 implementation and verification in progress; Phase 3 platform administration foundation started. Public landing, English/Gujarati auth and workspace layouts, email verification, password reset with session revocation, workspace switching, owner-only role creation/editing, invitation and staff assignment/deactivation flows are implemented in code. No financial modules or subscription activation are implemented. PWA manifest is preliminary, not a verified installable PWA.
 
 ## Run
 Node.js 22+ and npm are required.
@@ -12,7 +12,7 @@ Node.js 22+ and npm are required.
 3. `npm run dev` and open http://localhost:3000. The public, read-only `/preview` route shows the workspace layout with explicitly labeled sample data; it never bypasses authentication.
 4. `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, then `npm run smoke`.
 
-Registration creates a pending organization, one owner membership and a verification token. Without SMTP registration fails closed. Verify via email and sign in. The workspace displays an explicit setup-pending state. Role definitions can be created and edited, and owners can invite staff or update member access. Staff invitations grant all-site scope subject to role permissions; individual site assignment requires the Sites module. Platform-admin onboarding, MFA, subscription entitlement and database integration testing remain pending. No real payment can be posted yet.
+Registration creates a pending organization, one owner membership and a verification token. Without SMTP registration fails closed. Verify via email and sign in. The workspace displays an explicit setup-pending state. Role definitions can be created and edited, and owners can invite staff or update member access. Staff invitations grant all-site scope subject to role permissions; individual site assignment requires the Sites module. Dedicated platform-admin sign-in with authenticator MFA, company-owner email invitations, a real-data admin overview and onboarding audit events are implemented in code. Subscription entitlement and live database integration testing remain pending. See [admin setup](docs/admin-setup.md). No real payment can be posted yet.
 
 ## Branch policy
 All development occurs on `development`; keep `main` stable. No deployment in this phase.
