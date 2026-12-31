@@ -1,0 +1,163 @@
+import {afterAll,beforeAll,describe,expect,it,vi} from "vitest";
+import mongoose from "mongoose";
+import {randomBytes} from "node:crypto";
+
+const state=vi.hoisted(()=>({
+ jar:new Map<string,string>(),
+ mail:new Map<string,string>()
+}));
+vi.mock("server-only",()=>({}));
+vi.mock("next/headers",()=>({cookies:async()=>({
+ get:(key:string)=>state.jar.has(key)?{value:state.jar.get(key)}:undefined,
+ set:(key:string,value:string)=>state.jar.set(key,value),delete:(key:string)=>state.jar.delete(key),
+})}));
+vi.mock("next/navigation",()=>({redirect:(path:string)=>{throw new Error("REDIRECT "+path);}}));
+vi.mock("next/cache",()=>({revalidatePath:()=>{}}));
+// Only framework context and outbound mail are simulated. ALL persistence uses real MongoDB.
+vi.mock("@/modules/auth/mail",()=>({
+ mailConfigured:()=>true,
+ sendVerification:async(email:string,token:string)=>{state.mail.set("verify:"+email,token);},
+ sendAccountLink:async(email:string,token:string,kind:string)=>{state.mail.set(kind+":"+email,token);},
+}));
+import {connectDB} from "@/lib/db";
+import {checkRelationships} from "@/lib/database-integrity.mjs";
+import {User,Organization,Membership,Role,Session,Verification,Invitation,Audit,ensureAuthIndexes} from "@/modules/auth/models";
+import {OwnerInvite,PlatformAudit,ensurePlatformIndexes} from "@/modules/platform/models";
+import {register,verifyEmail,login} from "@/modules/auth/actions";
+import {requestReset,resetPassword} from "@/modules/auth/recovery";
+import {getViewer,requireTenant,hasPermission} from "@/modules/auth/session";
+import {saveRole} from "@/modules/access/actions";
+import {inviteMember,acceptInvitation,updateMember} from "@/modules/access/team-actions";
+import {inviteCompanyOwner,acceptOwnerInvite} from "@/modules/platform/onboarding";
+import {adminLogin} from "@/modules/platform/admin-auth";
+import {requirePlatformAdmin} from "@/modules/platform/guard";
+import {hashPassword} from "@/modules/auth/crypto";
+import {decodeBase32,encryptMfaSecret,totpAt} from "@/modules/platform/mfa";
+const pw="integration-only-password-123";
+const emailA="qa-owner-a@example.invalid",emailB="qa-owner-b@example.invalid",emailStaff="qa-staff@example.invalid";
+const form=(values:Record<string,string|string[]>)=>{
+ const data=new FormData();
+ for(const [key,value] of Object.entries(values))for(const v of Array.isArray(value)?value:[value])data.append(key,v);
+ return data;
+};
+async function redirectTo(promise:Promise<string>,target:string){await expect(promise).rejects.toThrow("REDIRECT "+target);}
+async function createOwner(email:string,company:string){
+ const registration=form({name:"Demo Owner",company,email,password:pw});
+ expect(await register("",registration)).toBe("check_email");
+ const user=await User.findOne({email}).orFail();
+ const org=await Organization.findOne({ownerId:user._id}).orFail();
+ expect(await Membership.countDocuments({organizationId:org._id,userId:user._id,siteAccess:"all"})).toBe(1);
+ expect(await Verification.countDocuments({userId:user._id})).toBe(1);
+ const token=state.mail.get("verify:"+email)!;
+ expect(await verifyEmail("",form({token,password:"wrong"}))).toBe("invalid_login");
+ await redirectTo(verifyEmail("",form({token,password:pw})),"/login?verified=1");
+ expect(await verifyEmail("",form({token,password:pw}))).toBe("invalid_token");
+ await redirectTo(login("",form({email,password:pw})),"/workspace");
+ return {user,org};
+}
+beforeAll(async()=>{
+ const uri=process.env.SITELEDGER_TEST_MONGODB_URI;
+ if(!uri)throw new Error("Set SITELEDGER_TEST_MONGODB_URI to a dedicated, empty test replica set. No writes attempted.");
+ // Never write to a default, dev or production database; refuse any non-empty test DB.
+ const client=new mongoose.mongo.MongoClient(uri,{serverSelectionTimeoutMS:5000});
+ try{
+  await client.connect();
+  const hello=await client.db("admin").command({hello:1});
+  if(!hello.setName&&hello.msg!=="isdbgrid")throw new Error("Integration testing requires transaction support.");
+  if((await client.db("siteledger_test").listCollections().toArray()).length)throw new Error("siteledger_test must be empty. Use a fresh isolated test environment.");
+ }finally{await client.close();}
+ process.env.MONGODB_URI=uri;
+ process.env.MONGODB_DB_NAME="siteledger_test";
+ await connectDB();
+ await ensureAuthIndexes();await ensurePlatformIndexes();
+});
+afterAll(async()=>{await mongoose.disconnect();});
+
+describe("Phase 2 actual server actions + real MongoDB",()=>{
+ it("validates writes, transactions, unique indexes, tenant boundaries, MFA and relationships",async()=>{
+  expect(await register("",form({name:"x",company:"x",email:"bad",password:"bad"}))).toBe("invalid_registration");
+  expect(await User.countDocuments()).toBe(0);
+  const a=await createOwner(emailA,"Demo Company A");
+  const cookieA=state.jar.get("siteledger_session")!;
+  expect(await register("",form({name:"Duplicate",company:"Duplicate Company",email:emailA,password:pw}))).toBe("check_email");
+  expect(await Organization.countDocuments({ownerId:a.user._id})).toBe(1);
+  await expect(Organization.create({ownerId:a.user._id,name:"Another Company"})).rejects.toMatchObject({code:11000});
+  await expect(Membership.create({userId:a.user._id,organizationId:a.org._id})).rejects.toMatchObject({code:11000});
+  await expect(mongoose.connection.transaction(async session=>{
+   await User.create([{name:"Rollback User",email:"rollback@example.invalid",passwordHash:await hashPassword(pw)}],{session});
+   throw new Error("intentional rollback");
+  })).rejects.toThrow("intentional rollback");
+  expect(await User.exists({email:"rollback@example.invalid"})).toBeNull();
+  const orgA=String(a.org._id);
+  expect(await saveRole("",form({organizationId:orgA,roleId:"",name:"Supervisor",permissions:["company.manage"]}))).toBe("role_error");
+  expect(await saveRole("",form({organizationId:orgA,roleId:"",name:"Supervisor",permissions:["sites.view","team.view"]}))).toBe("role_created");
+  const roleA=await Role.findOne({organizationId:a.org._id,name:"Supervisor"}).orFail();
+  expect(await saveRole("",form({organizationId:orgA,roleId:"",name:"Supervisor",permissions:["sites.view"]}))).toBe("role_error");
+  state.jar.clear();
+  const b=await createOwner(emailB,"Demo Company B");
+  const orgB=String(b.org._id);
+  expect(await saveRole("",form({organizationId:orgB,roleId:"",name:"Supervisor",permissions:["sites.view"]}))).toBe("role_created");
+  const roleB=await Role.findOne({organizationId:b.org._id,name:"Supervisor"}).orFail();
+  await expect(requireTenant(orgA)).rejects.toThrow("REDIRECT /no-access");
+  expect(await saveRole("",form({organizationId:orgB,roleId:String(roleA._id),name:"Stolen Role",permissions:["sites.view"]}))).toBe("role_error");
+  expect(await inviteMember("",form({organizationId:orgB,email:emailStaff,roleId:String(roleA._id)}))).toBe("team_error");
+  expect(await inviteMember("",form({organizationId:orgB,email:emailStaff,roleId:String(roleB._id)}))).toBe("invitation_sent");
+  expect(await Invitation.countDocuments({organizationId:b.org._id,email:emailStaff})).toBe(1);
+  state.jar.clear();
+  const invitation=state.mail.get("invite:"+emailStaff)!;
+  await redirectTo(acceptInvitation("",form({token:invitation,name:"Demo Staff",password:pw})),"/workspace");
+  expect(await acceptInvitation("",form({token:invitation,name:"Demo Staff",password:pw}))).toBe("invalid_token");
+  const staff=await User.findOne({email:emailStaff}).orFail();
+  expect(await Membership.countDocuments({organizationId:b.org._id,roleId:roleB._id,userId:staff._id})).toBe(1);
+  const staffContext=await requireTenant();
+  expect(hasPermission(staffContext,"sites.view")).toBe(true);
+  expect(hasPermission(staffContext,"ledger.post")).toBe(false);
+  expect(await saveRole("",form({organizationId:orgB,roleId:"",name:"Forbidden",permissions:["sites.view"]}))).toBe("role_error");
+  await expect(requirePlatformAdmin()).rejects.toThrow("REDIRECT /no-access");
+  const staffSession=state.jar.get("siteledger_session")!;
+  expect(await requestReset("",form({email:emailStaff}))).toBe("reset_sent");
+  const resetToken=state.mail.get("reset:"+emailStaff)!;
+  const nextPw="integration-new-password-456";
+  await redirectTo(resetPassword("",form({token:resetToken,password:nextPw,confirm:nextPw})),"/login?reset=1");
+  expect(await resetPassword("",form({token:resetToken,password:nextPw,confirm:nextPw}))).toBe("invalid_token");
+  state.jar.set("siteledger_session",staffSession);
+  expect(await getViewer()).toBeNull();
+  expect(await login("",form({email:emailStaff,password:pw}))).toBe("invalid_login");
+  await redirectTo(login("",form({email:emailStaff,password:nextPw})),"/workspace");
+  state.jar.clear();
+  await redirectTo(login("",form({email:emailB,password:pw})),"/workspace");
+  const member=await Membership.findOne({organizationId:b.org._id,userId:staff._id}).orFail();
+  expect(await updateMember("",form({organizationId:orgB,memberId:String(member._id),roleId:String(roleA._id),status:"active"}))).toBe("team_error");
+  expect(await updateMember("",form({organizationId:orgB,memberId:String(member._id),roleId:String(roleB._id),status:"inactive"}))).toBe("team_saved");
+  expect((await Membership.findById(member._id))?.status).toBe("inactive");
+  state.jar.clear();state.jar.set("siteledger_session",cookieA);
+  expect(String((await requireTenant()).organization._id)).toBe(orgA);
+  expect(await Audit.countDocuments({organizationId:a.org._id})).toBeGreaterThan(0);
+  state.jar.clear();
+  const adminEmail="qa-admin@example.invalid",mfaSeed="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",key=randomBytes(32);
+  process.env.ADMIN_MFA_ENCRYPTION_KEY=key.toString("base64");
+  await User.create({name:"Demo Admin",email:adminEmail,passwordHash:await hashPassword(pw),verifiedAt:new Date(),platformRole:"super_admin",adminMfaSecret:encryptMfaSecret(mfaSeed,key)});
+  expect(await login("",form({email:adminEmail,password:pw}))).toBe("invalid_login");
+  const code=totpAt(decodeBase32(mfaSeed),Math.floor(Date.now()/30000));
+  await redirectTo(adminLogin("",form({email:adminEmail,password:pw,code})),"/admin");
+  expect(await adminLogin("",form({email:adminEmail,password:pw,code}))).toBe("invalid_login");
+  expect((await requirePlatformAdmin()).email).toBe(adminEmail);
+  const ownerEmail="qa-owner-c@example.invalid";
+  expect(await inviteCompanyOwner("",form({email:ownerEmail,company:"Demo Company C"}))).toBe("invitation_sent");
+  expect(await OwnerInvite.countDocuments({email:ownerEmail})).toBe(1);
+  const inviteToken=state.mail.get("owner_invite:"+ownerEmail)!;
+  state.jar.clear();await redirectTo(acceptOwnerInvite("",form({token:inviteToken,name:"Demo Owner C",password:pw})),"/workspace");
+  expect(await acceptOwnerInvite("",form({token:inviteToken,name:"Demo Owner C",password:pw}))).toBe("invalid_token");
+  const c=await User.findOne({email:ownerEmail}).orFail();
+  expect(await Organization.exists({ownerId:c._id,registrationSource:"admin"})).not.toBeNull();
+  expect(await PlatformAudit.countDocuments()).toBeGreaterThanOrEqual(2);
+  expect(await Session.countDocuments()).toBeGreaterThan(0);
+  const results=await checkRelationships(mongoose.connection.db!);
+  expect(Object.values(results).every(value=>value===0)).toBe(true);
+  // Deliberately break only the synthetic test fixture, prove the checker catches it, and restore it.
+  await Membership.collection.updateOne({_id:member._id},{$set:{roleId:roleA._id}});
+  expect((await checkRelationships(mongoose.connection.db!))["organization_members.role_same_tenant"]).toBe(1);
+  await Membership.collection.updateOne({_id:member._id},{$set:{roleId:roleB._id}});
+  expect((await checkRelationships(mongoose.connection.db!))["organization_members.role_same_tenant"]).toBe(0);
+ });
+});

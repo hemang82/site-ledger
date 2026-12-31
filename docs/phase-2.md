@@ -12,6 +12,8 @@
 - Platform administrators may issue, replace or revoke a company-owner invitation for an email. The recipient chooses their own password (or signs in with a verified existing account); the pending company and owner membership are created transactionally upon acceptance. Admin onboarding events use a separate audit stream.
 - Public email verification requires the original signup password as well as the one-time email token.
 
+- Shared server input checks, Mongoose document validators and explicit refs; registration verification token creation is atomic with owner/company creation. Read-only DB relationship audit and dedicated real MongoDB integration suite are available. See [Phase 2 QA](phase-2-qa.md).
+
 ## Outstanding before sign-off
 MongoDB replica-set and SMTP credentials are not configured; full registration, reset, invitation, concurrent session/role changes and cross-tenant integration tests must be run against an isolated database. Live admin MFA and owner onboarding flows must also be tested. Network/IP abuse controls, admin account recovery/key rotation procedures, explicit site assignment, fully localized permission names and subscription entitlement remain pending. Expiry policy remains undecided. No business posting endpoints were added.
 

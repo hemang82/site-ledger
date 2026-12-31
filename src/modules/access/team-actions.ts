@@ -6,12 +6,12 @@ import {cookies} from "next/headers";
 import {connectDB} from "@/lib/db";
 import {requireTenant,getViewer,startSession,TENANT_COOKIE} from "@/modules/auth/session";
 import {Organization,Role,Membership,User,Invitation,Audit,ensureAuthIndexes} from "@/modules/auth/models";
-import {emailSchema} from "@/modules/auth/validation";
+import {emailSchema,inviteAcceptanceSchema,objectIdSchema} from "@/modules/auth/validation";
 import {digestToken,newToken,hashPassword} from "@/modules/auth/crypto";
 import {mailConfigured,sendAccountLink} from "@/modules/auth/mail";
 import {limit} from "@/modules/auth/throttle";
 import {mayManage,mayChangeMember,invitationIdentity} from "./management";
-const id=z.string().regex(/^[a-f0-9]{24}$/i);
+const id=objectIdSchema;
 export async function inviteMember(_:string,form:FormData):Promise<string>{
  const ctx=await requireTenant();
  if(!mayManage(ctx.owner,String(ctx.organization._id),form.get("organizationId")))return "no_access";
@@ -29,7 +29,7 @@ export async function inviteMember(_:string,form:FormData):Promise<string>{
    const user=await User.findOne({email:parsed.data.email}).session(session);
    if(user?.platformRole==="super_admin")throw new Error("Platform account not eligible");
    if(user&&await Membership.exists({organizationId:org,userId:user._id}).session(session))throw new Error("Already member");
-   const invitation=await Invitation.findOneAndUpdate({organizationId:org,email:parsed.data.email},{$set:{roleId:role._id,tokenHash:digestToken(token),expiresAt:new Date(Date.now()+172800000),invitedBy:ctx.user._id}},{upsert:true,new:true,session});
+   const invitation=await Invitation.findOneAndUpdate({organizationId:org,email:parsed.data.email},{$set:{roleId:role._id,tokenHash:digestToken(token),expiresAt:new Date(Date.now()+172800000),invitedBy:ctx.user._id}},{upsert:true,new:true,session,runValidators:true});
    await Audit.create([{organizationId:org,actorId:ctx.user._id,action:"invite.issue",entityId:invitation._id}],{session});
   });
   await sendAccountLink(parsed.data.email,token,"invite");
@@ -69,7 +69,7 @@ export async function updateMember(_:string,form:FormData):Promise<string>{
  revalidatePath("/workspace/team");return "team_saved";
 }
 export async function acceptInvitation(_:string,form:FormData):Promise<string>{
- const parsed=z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),name:z.string().trim().max(100).optional(),password:z.string().max(128).optional()}).safeParse(Object.fromEntries(form));
+ const parsed=inviteAcceptanceSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success)return "invalid_token";
  let target:{userId:string;organizationId:string;newUser:boolean}|null=null;
  try{

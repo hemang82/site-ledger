@@ -11,3 +11,10 @@ Each environment has a distinct database and database user. Use siteledger_dev i
 5. Configure the remaining SMTP and admin bootstrap parameters as described in admin-setup.md. The application writes collections as needed; no manual collection creation is required.
 
 Live connection and transaction integration testing is still required. The agent execution environment cannot resolve the provided Atlas hostnames; its public egress IP is not verified. IP allowlisting cannot resolve an execution-environment DNS/network restriction.
+
+## Relationship audit and integration gate
+
+- `npm run db:integrity` checks the selected database with read-only aggregations. It reports counts of missing references, incorrect owner membership, missing staff roles, platform-admin company membership, and cross-tenant role assignments. Zero findings on an empty database is not proof of correctness.
+- `npm run test:integration` runs actual server actions against real MongoDB with simulated Next.js cookie/redirect/cache and captured mail. Configure SITELEDGER_TEST_MONGODB_URI privately in .env.local using a separate test-only database user with readWrite access to siteledger_test. The suite explicitly selects siteledger_test, requires a replica set (or sharded deployment), and refuses a database with existing collections. It does not drop or clear existing databases. Run on an exclusive disposable test environment; synthetic test records remain for inspection. A new empty test environment is required for each run.
+- The suite covers public registration/verification/login, duplicates, actual transaction rollback, cross-tenant role/organization rejection, staff invite/acceptance, reset/session revocation, admin MFA and owner onboarding, and deliberate cross-tenant fixture corruption detection. Mail delivery itself is not tested. Only run with an isolated test cluster/user, not a production connection string.
+- Mongoose references describe relationships and aid population; they are not database-enforced foreign keys. Server actions enforce same-tenant and existence checks and use transactions. Future Sites and financial collections require their own checks.

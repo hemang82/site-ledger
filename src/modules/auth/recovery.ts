@@ -3,10 +3,9 @@ import {redirect} from "next/navigation";
 import {connectDB} from "@/lib/db";
 import {User,PasswordReset,Session,ensureAuthIndexes} from "./models";
 import {digestToken,newToken,hashPassword} from "./crypto";
-import {emailSchema} from "./validation";
+import {emailSchema,resetSchema} from "./validation";
 import {limit} from "./throttle";
 import {mailConfigured,sendAccountLink} from "./mail";
-import {z} from "zod";
 export async function requestReset(_:string,form:FormData):Promise<string>{
  const email=emailSchema.safeParse(form.get("email"));
  if(!email.success)return "invalid_login";
@@ -17,14 +16,14 @@ export async function requestReset(_:string,form:FormData):Promise<string>{
   const user=await User.findOne({email:email.data,platformRole:{$ne:"super_admin"},status:"active",verifiedAt:{$type:"date"}}).lean();
   if(user){
    const token=newToken();
-   await PasswordReset.findOneAndUpdate({userId:user._id},{$set:{tokenHash:digestToken(token),expiresAt:new Date(Date.now()+1800000)}},{upsert:true});
+   await PasswordReset.findOneAndUpdate({userId:user._id},{$set:{tokenHash:digestToken(token),expiresAt:new Date(Date.now()+1800000)}},{upsert:true,runValidators:true});
    await sendAccountLink(user.email,token,"reset");
   }
   return "reset_sent";
  }catch{return "unavailable";}
 }
 export async function resetPassword(_:string,form:FormData):Promise<string>{
- const parsed=z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),password:z.string().min(12).max(128),confirm:z.string()}).refine(x=>x.password===x.confirm).safeParse(Object.fromEntries(form));
+ const parsed=resetSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success)return "invalid_reset";
  try{
   const db=await connectDB();await ensureAuthIndexes();

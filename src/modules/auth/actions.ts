@@ -10,7 +10,7 @@ import {mailConfigured,sendVerification} from "./mail";
 const dummy="scrypt-v1:"+"0".repeat(32)+":"+"0".repeat(128);
 async function issueVerification(userId:string,email:string){
   const raw=newToken();
-  await Verification.findOneAndUpdate({userId},{$set:{tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+3600000)}},{upsert:true});
+  await Verification.findOneAndUpdate({userId},{$set:{tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+3600000)}},{upsert:true,runValidators:true});
   await sendVerification(email,raw);
 }
 export async function register(_:string,form:FormData):Promise<string>{
@@ -25,13 +25,14 @@ export async function register(_:string,form:FormData):Promise<string>{
     const existing=await User.findOne({email}).lean();
     if(existing)return "check_email";
     const passwordHash=await hashPassword(password);
-    const userId=await db.connection.transaction(async session=>{
+    const raw=newToken();
+    await db.connection.transaction(async session=>{
       const [user]=await User.create([{name,email,passwordHash}],{session});
       const [org]=await Organization.create([{name:company,ownerId:user._id}],{session});
       await Membership.create([{organizationId:org._id,userId:user._id,siteAccess:"all"}],{session});
-      return String(user._id);
+      await Verification.create([{userId:user._id,tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+3600000)}],{session});
     });
-    await issueVerification(userId,email);
+    await sendVerification(email,raw);
     return "check_email";
   }catch(error){
     if(typeof error==="object"&&error!==null&&"code" in error&&error.code===11000)return "check_email";

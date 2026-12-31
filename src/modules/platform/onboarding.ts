@@ -6,17 +6,17 @@ import {requirePlatformAdmin} from "./guard";
 import {connectDB} from "@/lib/db";
 import {User,Organization,Membership,ensureAuthIndexes} from "@/modules/auth/models";
 import {OwnerInvite,PlatformAudit,ensurePlatformIndexes} from "./models";
-import {emailSchema} from "@/modules/auth/validation";
+import {emailSchema,nameSchema,inviteAcceptanceSchema,objectIdSchema} from "@/modules/auth/validation";
 import {newToken,digestToken,hashPassword} from "@/modules/auth/crypto";
 import {mailConfigured,sendAccountLink} from "@/modules/auth/mail";
 import {limit} from "@/modules/auth/throttle";
 import {getViewer,startSession,TENANT_COOKIE} from "@/modules/auth/session";
 import {cookies} from "next/headers";
-const id=z.string().regex(/^[a-f0-9]{24}$/i);
+const id=objectIdSchema;
 
 export async function inviteCompanyOwner(_:string,form:FormData):Promise<string>{
  const admin=await requirePlatformAdmin();
- const parsed=z.object({email:emailSchema,company:z.string().trim().min(2).max(120)}).safeParse(Object.fromEntries(form));
+ const parsed=z.object({email:emailSchema,company:nameSchema(120)}).safeParse(Object.fromEntries(form));
  if(!parsed.success)return "company_error";
  if(!mailConfigured())return "setup_required";
  try{
@@ -26,7 +26,7 @@ export async function inviteCompanyOwner(_:string,form:FormData):Promise<string>
   await db.connection.transaction(async session=>{
    const user=await User.findOne({email:parsed.data.email}).session(session);
    if(user&&(user.platformRole==="super_admin"||user.status!=="active"||await Organization.exists({ownerId:user._id}).session(session)))throw new Error("Ineligible owner");
-   const invite=await OwnerInvite.findOneAndUpdate({email:parsed.data.email},{$set:{company:parsed.data.company,tokenHash:digestToken(token),expiresAt:new Date(Date.now()+172800000),invitedBy:admin._id}},{upsert:true,new:true,session});
+   const invite=await OwnerInvite.findOneAndUpdate({email:parsed.data.email},{$set:{company:parsed.data.company,tokenHash:digestToken(token),expiresAt:new Date(Date.now()+172800000),invitedBy:admin._id}},{upsert:true,new:true,session,runValidators:true});
    await PlatformAudit.create([{actorId:admin._id,action:"owner_invite.issue",entityId:invite._id}],{session});
   });
   await sendAccountLink(parsed.data.email,token,"owner_invite");
@@ -48,7 +48,7 @@ export async function revokeOwnerInvite(_:string,form:FormData):Promise<string>{
  revalidatePath("/admin/companies");return "company_saved";
 }
 export async function acceptOwnerInvite(_:string,form:FormData):Promise<string>{
- const parsed=z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),name:z.string().trim().max(100).optional(),password:z.string().max(128).optional()}).safeParse(Object.fromEntries(form));
+ const parsed=inviteAcceptanceSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success)return "invalid_token";
  try{
   const db=await connectDB();await ensureAuthIndexes();await ensurePlatformIndexes();

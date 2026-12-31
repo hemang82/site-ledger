@@ -1,58 +1,64 @@
 import "server-only";
 import {Schema,model,models,type Model,type InferSchemaType} from "mongoose";
+import {emailSchema,nameSchema} from "./validation";
+import {delegablePermissions} from "../access/policy";
 const oid=Schema.Types.ObjectId;
+const nameField=(max:number)=>({type:String,required:true,trim:true,validate:(value:string)=>nameSchema(max).safeParse(value).success});
+const emailField={type:String,required:true,trim:true,lowercase:true,validate:(value:string)=>emailSchema.safeParse(value).success};
+const digestField={type:String,required:true,unique:true,match:/^[a-f0-9]{64}$/};
+const positiveInteger={type:Number,min:0,validate:Number.isSafeInteger};
 const userSchema=new Schema({
-  name:{type:String,required:true},email:{type:String,required:true,unique:true},
-  passwordHash:{type:String,required:true,select:false},verifiedAt:Date,authVersion:{type:Number,default:0},
+  name:nameField(100),email:{...emailField,unique:true},
+  passwordHash:{type:String,required:true,select:false,match:/^scrypt-v1:[a-f0-9]{32}:[a-f0-9]{128}$/},verifiedAt:Date,authVersion:{...positiveInteger,default:0},
   status:{type:String,enum:["active","blocked"],default:"active"},
   platformRole:{type:String,enum:["user","super_admin"],default:"user"},
-  adminMfaSecret:{type:String,select:false},adminLastTotpStep:{type:Number,select:false},
+  adminMfaSecret:{type:String,select:false},adminLastTotpStep:{...positiveInteger,select:false},
 },{timestamps:true});
 const organizationSchema=new Schema({
-  name:{type:String,required:true},ownerId:{type:oid,required:true,unique:true},
+  name:nameField(120),ownerId:{type:oid,ref:"User",required:true,unique:true},
   status:{type:String,enum:["pending","active","suspended"],default:"pending"},
-  registrationSource:{type:String,enum:["self","admin"],default:"self"},createdBy:{type:oid},
+  registrationSource:{type:String,enum:["self","admin"],default:"self"},createdBy:{type:oid,ref:"User"},
 },{timestamps:true});
 const roleSchema=new Schema({
-  organizationId:{type:oid,required:true},name:{type:String,required:true},
-  permissions:{type:[String],default:[]},active:{type:Boolean,default:true},
+  organizationId:{type:oid,ref:"Organization",required:true},name:nameField(80),
+  permissions:{type:[{type:String,enum:delegablePermissions}],required:true,validate:(values:string[])=>values.length>0&&values.length<=delegablePermissions.length&&new Set(values).size===values.length},active:{type:Boolean,default:true},
 },{timestamps:true});
 roleSchema.index({organizationId:1,name:1},{unique:true});
 const membershipSchema=new Schema({
-  organizationId:{type:oid,required:true},userId:{type:oid,required:true},
-  roleId:{type:oid},status:{type:String,enum:["active","inactive"],default:"active"},
+  organizationId:{type:oid,ref:"Organization",required:true},userId:{type:oid,ref:"User",required:true},
+  roleId:{type:oid,ref:"Role"},status:{type:String,enum:["active","inactive"],default:"active"},
   siteAccess:{type:String,enum:["all","assigned"],default:"assigned"},
   assignedSiteIds:{type:[oid],default:[]}
 },{timestamps:true});
 membershipSchema.index({organizationId:1,userId:1},{unique:true});
 membershipSchema.index({userId:1,status:1});
 const sessionSchema=new Schema({
-  userId:{type:oid,required:true,index:true},authVersion:{type:Number,default:0},adminMfa:{type:Boolean,default:false},tokenHash:{type:String,required:true,unique:true},
+  userId:{type:oid,ref:"User",required:true,index:true},authVersion:{...positiveInteger,default:0},adminMfa:{type:Boolean,default:false},tokenHash:digestField,
   expiresAt:{type:Date,required:true}
 },{timestamps:true});
 sessionSchema.index({expiresAt:1},{expireAfterSeconds:0});
 const verificationSchema=new Schema({
-  userId:{type:oid,required:true,unique:true},tokenHash:{type:String,required:true,unique:true},
+  userId:{type:oid,ref:"User",required:true,unique:true},tokenHash:digestField,
   expiresAt:{type:Date,required:true}
 });
 verificationSchema.index({expiresAt:1},{expireAfterSeconds:0});
 const resetSchema=new Schema({
-  userId:{type:oid,required:true,unique:true},tokenHash:{type:String,required:true,unique:true},expiresAt:{type:Date,required:true}
+  userId:{type:oid,ref:"User",required:true,unique:true},tokenHash:digestField,expiresAt:{type:Date,required:true}
 });
 resetSchema.index({expiresAt:1},{expireAfterSeconds:0});
 const invitationSchema=new Schema({
- organizationId:{type:oid,required:true},email:{type:String,required:true},roleId:{type:oid,required:true},
- tokenHash:{type:String,required:true,unique:true},expiresAt:{type:Date,required:true},
- invitedBy:{type:oid,required:true}
+ organizationId:{type:oid,ref:"Organization",required:true},email:emailField,roleId:{type:oid,ref:"Role",required:true},
+ tokenHash:digestField,expiresAt:{type:Date,required:true},
+ invitedBy:{type:oid,ref:"User",required:true}
 },{timestamps:true});
 invitationSchema.index({organizationId:1,email:1},{unique:true});
 invitationSchema.index({expiresAt:1},{expireAfterSeconds:0});
 const throttleSchema=new Schema({
-  _id:{type:String,required:true},count:{type:Number,required:true},expiresAt:{type:Date,required:true}
+  _id:{type:String,required:true},count:{...positiveInteger,required:true},expiresAt:{type:Date,required:true}
 });
 throttleSchema.index({expiresAt:1},{expireAfterSeconds:0});
 const auditSchema=new Schema({
-  organizationId:{type:oid,required:true,index:true},actorId:{type:oid,required:true},
+  organizationId:{type:oid,ref:"Organization",required:true,index:true},actorId:{type:oid,ref:"User",required:true},
   action:{type:String,required:true},entityId:{type:oid,required:true},details:{type:Schema.Types.Mixed}
 },{timestamps:true});
 function getModel<S extends Schema>(name:string,schema:S,collection:string):Model<InferSchemaType<S>> {
