@@ -1,0 +1,46 @@
+"use server";
+import {redirect} from "next/navigation";
+import {connectDB} from "@/lib/db";
+import {User,PasswordReset,Session,ensureAuthIndexes} from "./models";
+import {digestToken,newToken,hashPassword} from "./crypto";
+import {emailSchema} from "./validation";
+import {limit} from "./throttle";
+import {mailConfigured,sendAccountLink} from "./mail";
+import {z} from "zod";
+export async function requestReset(_:string,form:FormData):Promise<string>{
+ const email=emailSchema.safeParse(form.get("email"));
+ if(!email.success)return "invalid_login";
+ if(!mailConfigured())return "setup_required";
+ try{
+  await connectDB();await ensureAuthIndexes();
+  if(!await limit("reset_request","global",100)||!await limit("reset_request",email.data,3))return "too_many";
+  const user=await User.findOne({email:email.data,status:"active",verifiedAt:{$type:"date"}}).lean();
+  if(user){
+   const token=newToken();
+   await PasswordReset.findOneAndUpdate({userId:user._id},{$set:{tokenHash:digestToken(token),expiresAt:new Date(Date.now()+1800000)}},{upsert:true});
+   await sendAccountLink(user.email,token,"reset");
+  }
+  return "reset_sent";
+ }catch{return "unavailable";}
+}
+export async function resetPassword(_:string,form:FormData):Promise<string>{
+ const parsed=z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),password:z.string().min(12).max(128),confirm:z.string()}).refine(x=>x.password===x.confirm).safeParse(Object.fromEntries(form));
+ if(!parsed.success)return "invalid_reset";
+ try{
+  const db=await connectDB();await ensureAuthIndexes();
+  if(!await limit("reset_submit","global",100))return "too_many";
+  const tokenHash=digestToken(parsed.data.token);
+  if(!await PasswordReset.exists({tokenHash,expiresAt:{$gt:new Date()}}))return "invalid_token";
+  const passwordHash=await hashPassword(parsed.data.password);
+  const changed=await db.connection.transaction(async session=>{
+   const record=await PasswordReset.findOneAndDelete({tokenHash,expiresAt:{$gt:new Date()}},{session});
+   if(!record)return false;
+   const updated=await User.updateOne({_id:record.userId,status:"active",verifiedAt:{$type:"date"}},{$set:{passwordHash},$inc:{authVersion:1}},{session});
+   if(updated.matchedCount!==1)return false;
+   await Session.deleteMany({userId:record.userId},{session});
+   return true;
+  });
+  if(!changed)return "invalid_token";
+ }catch{return "unavailable";}
+ redirect("/login?reset=1");
+}
