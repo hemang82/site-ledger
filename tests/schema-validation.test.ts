@@ -47,9 +47,9 @@ describe("Mongoose schema validation (no database connection)",()=>{
   ] as const)expect((model.schema.obj as Record<string,{ref?:string}>)[path].ref).toBe(ref);
  });
  it("declares unique owner, tenant-member, tenant-role and token constraints",()=>{
-  expect(Organization.schema.indexes()).toContainEqual([{ownerId:1},{unique:true}]);
-  expect(Membership.schema.indexes()).toContainEqual([{organizationId:1,userId:1},{unique:true}]);
-  expect(Role.schema.indexes()).toContainEqual([{organizationId:1,name:1},{unique:true}]);
-  expect(Session.schema.indexes()).toContainEqual([{expiresAt:1},{expireAfterSeconds:0}]);
+  expect(Organization.schema.indexes()).toContainEqual([{ownerId:1},expect.objectContaining({unique:true})]);
+  expect(Membership.schema.indexes()).toContainEqual([{organizationId:1,userId:1},expect.objectContaining({unique:true})]);
+  expect(Role.schema.indexes()).toContainEqual([{organizationId:1,name:1},expect.objectContaining({unique:true})]);
+  expect(Session.schema.indexes()).toContainEqual([{expiresAt:1},expect.objectContaining({expireAfterSeconds:0})]);
  });
 });

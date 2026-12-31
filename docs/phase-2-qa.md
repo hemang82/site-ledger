@@ -12,3 +12,6 @@
 ## Acceptance gate prior to adding business/financial modules
 
 Use a fresh dedicated test database as described in database-setup.md. Run the database ping, real integration suite and relationship audit; confirm actual inserts and zero relationship errors and test live SMTP delivery separately. Confirm real authenticated desktop/mobile flows with client test accounts. Do not move to subscription implementation until these gates pass or the client explicitly changes the sequence. Main and deployment remain untouched.
+
+## Follow-up database CI (SMTP deferred)
+The first Database QA run reached a real MongoDB replica set and passed the ping, but failed during schema initialization before the write tests. Models attempted auto-creation before the connection was ready with command buffering disabled. Disable automatic model creation/indexing and explicitly initialize all collections and indexes only after a successful connection; retain fail-closed behavior, share in-flight initialization, and retry on errors. No indexes are dropped. The updated workflow tests the fix on a fresh disposable replica set; check its actual result before signing off. SMTP remains deferred, with only token capture simulated for the integration test.

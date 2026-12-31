@@ -1,5 +1,6 @@
 import "server-only";
 import {Schema,model,models,type Model,type InferSchemaType} from "mongoose";
+import {ensureModelIndexes} from "../../lib/model-indexes";
 import {emailSchema,nameSchema} from "../auth/validation";
 const oid=Schema.Types.ObjectId;
 const ownerInviteSchema=new Schema({
@@ -12,8 +13,9 @@ const platformAuditSchema=new Schema({
  details:{type:Schema.Types.Mixed}
 },{timestamps:true});
 function getModel<S extends Schema>(name:string,schema:S,collection:string):Model<InferSchemaType<S>> {
+ schema.set("autoCreate",false);schema.set("autoIndex",false);
  return (models[name]??model(name,schema,collection)) as unknown as Model<InferSchemaType<S>>;
 }
 export const OwnerInvite=getModel("OwnerInvite",ownerInviteSchema,"owner_invitations");
 export const PlatformAudit=getModel("PlatformAudit",platformAuditSchema,"platform_audit_logs");
-export async function ensurePlatformIndexes(){await Promise.all([OwnerInvite.init(),PlatformAudit.init()]);}
+export async function ensurePlatformIndexes(){await Promise.all([OwnerInvite,PlatformAudit].map(ensureModelIndexes));}

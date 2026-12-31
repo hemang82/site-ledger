@@ -1,6 +1,7 @@
 import "server-only";
 import {Schema,model,models,type Model,type InferSchemaType} from "mongoose";
 import {emailSchema,nameSchema} from "./validation";
+import {ensureModelIndexes} from "../../lib/model-indexes";
 import {delegablePermissions} from "../access/policy";
 const oid=Schema.Types.ObjectId;
 const nameField=(max:number)=>({type:String,required:true,trim:true,validate:(value:string)=>nameSchema(max).safeParse(value).success});
@@ -62,6 +63,7 @@ const auditSchema=new Schema({
   action:{type:String,required:true},entityId:{type:oid,required:true},details:{type:Schema.Types.Mixed}
 },{timestamps:true});
 function getModel<S extends Schema>(name:string,schema:S,collection:string):Model<InferSchemaType<S>> {
+  schema.set("autoCreate",false);schema.set("autoIndex",false);
   return (models[name] ?? model(name,schema,collection)) as unknown as Model<InferSchemaType<S>>;
 }
 export const User=getModel("User",userSchema,"users");
@@ -75,5 +77,5 @@ export const Invitation=getModel("Invitation",invitationSchema,"invitations");
 export const Throttle=getModel("Throttle",throttleSchema,"auth_throttles");
 export const Audit=getModel("Audit",auditSchema,"audit_logs");
 export async function ensureAuthIndexes() {
-  await Promise.all([User,Organization,Role,Membership,Session,Verification,PasswordReset,Invitation,Throttle,Audit].map(m=>m.init()));
+  await Promise.all([User,Organization,Role,Membership,Session,Verification,PasswordReset,Invitation,Throttle,Audit].map(ensureModelIndexes));
 }
