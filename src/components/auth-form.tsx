@@ -1,4 +1,5 @@
 "use client";
+import {statusTone} from "@/lib/status-tone";
 import {useActionState,useState} from "react";
 import {Eye,EyeOff} from "lucide-react";
 import type en from "@/messages/en.json";
@@ -20,6 +21,6 @@ export function AuthForm({mode,t,token,signedIn=false}:{mode:Mode;t:typeof en;to
   {mode==="reset"&&<label>{t.confirm}<input name="confirm" type="password" autoComplete="new-password" required minLength={12} maxLength={128}/></label>}
   {["verify","reset","invite"].includes(mode)&&<input type="hidden" name="token" value={token??""}/>}
   <button disabled={pending} className="button" type="submit">{pending?t.pending_action:t[{login:"login",register:"register",resend:"resend",verify:"verify",forgot:"send_reset",reset:"reset",invite:"accept_invite"}[mode] as keyof typeof t]}</button>
-  {state&&<p className="status" role="status">{t[state as keyof typeof t]??t.unavailable}</p>}
+  {state&&<p className="status" data-tone={statusTone(state)} role="status">{t[state as keyof typeof t]??t.unavailable}</p>}
  </form>;
 }

@@ -21,6 +21,9 @@ try {
   const res=await fetch(origin,{headers:{Cookie:"sl_lang=gu"}});
   assert.match(await res.text(),/lang="gu"/);
   const health=await fetch(origin+"/api/health");assert.equal((await health.json()).service,"siteledger");
+  const manifest=await (await fetch(origin+"/manifest.webmanifest")).json();
+  assert.equal(manifest.theme_color,"#1D4ED8");assert.equal(manifest.background_color,"#F4F6FA");
+  const preview=await (await fetch(origin+"/preview")).text();assert.match(preview,/aria-current="page"/);
   console.log("Smoke checks passed: public routes, authenticated route redirects, Gujarati locale, health response.");
 }finally{
   child.kill("SIGTERM");

@@ -1,10 +1,11 @@
 "use client";
+import {statusTone} from "@/lib/status-tone";
 import {useActionState} from "react";
 import {inviteMember,updateMember,revokeInvite} from "@/modules/access/team-actions";
 import type en from "@/messages/en.json";
 type Role={id:string;name:string};
 type T=typeof en;
-function Feedback({state,t}:{state:string;t:T}){return state?<p className="status text-sm" role="status">{t[state as keyof T]??t.team_error}</p>:null;}
+function Feedback({state,t}:{state:string;t:T}){return state?<p className="status text-sm" data-tone={statusTone(state)} role="status">{t[state as keyof T]??t.team_error}</p>:null;}
 function RoleSelect({roles,t,selected}:{roles:Role[];t:T;selected?:string}){return <label>{t.role}<select name="roleId" required defaultValue={selected??""}><option value="" disabled>{t.role}</option>{roles.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>;}
 export function InviteForm({roles,orgId,t}:{roles:Role[];orgId:string;t:T}){
  const [state,submit,pending]=useActionState(inviteMember,"");
