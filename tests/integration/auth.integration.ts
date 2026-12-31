@@ -31,7 +31,7 @@ import {inviteMember,acceptInvitation,updateMember} from "@/modules/access/team-
 import {inviteCompanyOwner,acceptOwnerInvite} from "@/modules/platform/onboarding";
 import {adminLogin} from "@/modules/platform/admin-auth";
 import {requirePlatformAdmin} from "@/modules/platform/guard";
-import {hashPassword} from "@/modules/auth/crypto";
+import {hashPassword,digestToken,verifyPassword} from "@/modules/auth/crypto";
 import {decodeBase32,encryptMfaSecret,totpAt} from "@/modules/platform/mfa";
 const pw="integration-only-password-123";
 const emailA="qa-owner-a@example.invalid",emailB="qa-owner-b@example.invalid",emailStaff="qa-staff@example.invalid";
@@ -48,11 +48,22 @@ async function createOwner(email:string,company:string){
  const org=await Organization.findOne({ownerId:user._id}).orFail();
  expect(await Membership.countDocuments({organizationId:org._id,userId:user._id,siteAccess:"all"})).toBe(1);
  expect(await Verification.countDocuments({userId:user._id})).toBe(1);
+ const storedUser=await User.collection.findOne({_id:user._id});
+ expect(storedUser?.passwordHash).not.toBe(pw);
+ expect(await verifyPassword(pw,storedUser!.passwordHash)).toBe(true);
+ expect(storedUser?.email).toBe(email);
+ expect(storedUser?.name).toBe("Demo Owner");
+ expect(org.name).toBe(company);
+ expect(org.status).toBe("pending");
  const token=state.mail.get("verify:"+email)!;
+ expect((await Verification.collection.findOne({userId:user._id}))?.tokenHash).toBe(digestToken(token));
  expect(await verifyEmail("",form({token,password:"wrong"}))).toBe("invalid_login");
  await redirectTo(verifyEmail("",form({token,password:pw})),"/login?verified=1");
  expect(await verifyEmail("",form({token,password:pw}))).toBe("invalid_token");
  await redirectTo(login("",form({email,password:pw})),"/workspace");
+ expect((await Session.collection.findOne({userId:user._id}))?.tokenHash).toBe(digestToken(state.jar.get("siteledger_session")!));
+ expect((await User.findById(user._id))?.verifiedAt).toBeInstanceOf(Date);
+ expect(await Verification.countDocuments({userId:user._id})).toBe(0);
  return {user,org};
 }
 beforeAll(async()=>{
@@ -77,8 +88,21 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
  it("validates writes, transactions, unique indexes, tenant boundaries, MFA and relationships",async()=>{
   expect(await register("",form({name:"x",company:"x",email:"bad",password:"bad"}))).toBe("invalid_registration");
   expect(await User.countDocuments()).toBe(0);
+  expect(await Organization.countDocuments()).toBe(0);
+  expect(await Membership.countDocuments()).toBe(0);
+  await expect(User.create({name:"X",email:"invalid",passwordHash:"raw-password"})).rejects.toMatchObject({name:"ValidationError"});
+  expect(await User.countDocuments()).toBe(0);
+  console.log("PASS invalid input creates no records");
+  // Verify actual MongoDB indexes, not just the schema declarations.
+  expect(await User.collection.indexes()).toEqual(expect.arrayContaining([expect.objectContaining({key:{email:1},unique:true})]));
+  expect(await Organization.collection.indexes()).toEqual(expect.arrayContaining([expect.objectContaining({key:{ownerId:1},unique:true})]));
+  expect(await Membership.collection.indexes()).toEqual(expect.arrayContaining([expect.objectContaining({key:{organizationId:1,userId:1},unique:true})]));
+  expect(await Role.collection.indexes()).toEqual(expect.arrayContaining([expect.objectContaining({key:{organizationId:1,name:1},unique:true})]));
+  expect(await Session.collection.indexes()).toEqual(expect.arrayContaining([expect.objectContaining({key:{expiresAt:1},expireAfterSeconds:0})]));
+  console.log("PASS live unique, compound and TTL indexes");
   const a=await createOwner(emailA,"Demo Company A");
   const cookieA=state.jar.get("siteledger_session")!;
+  console.log("PASS registration, actual read-back, hashed credentials and email-token consumption (SMTP simulated)");
   expect(await register("",form({name:"Duplicate",company:"Duplicate Company",email:emailA,password:pw}))).toBe("check_email");
   expect(await Organization.countDocuments({ownerId:a.user._id})).toBe(1);
   await expect(Organization.create({ownerId:a.user._id,name:"Another Company"})).rejects.toMatchObject({code:11000});
@@ -88,6 +112,7 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
    throw new Error("intentional rollback");
   })).rejects.toThrow("intentional rollback");
   expect(await User.exists({email:"rollback@example.invalid"})).toBeNull();
+  console.log("PASS duplicate protection and transaction rollback");
   const orgA=String(a.org._id);
   expect(await saveRole("",form({organizationId:orgA,roleId:"",name:"Supervisor",permissions:["company.manage"]}))).toBe("role_error");
   expect(await saveRole("",form({organizationId:orgA,roleId:"",name:"Supervisor",permissions:["sites.view","team.view"]}))).toBe("role_created");
@@ -101,6 +126,9 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
   await expect(requireTenant(orgA)).rejects.toThrow("REDIRECT /no-access");
   expect(await saveRole("",form({organizationId:orgB,roleId:String(roleA._id),name:"Stolen Role",permissions:["sites.view"]}))).toBe("role_error");
   expect(await inviteMember("",form({organizationId:orgB,email:emailStaff,roleId:String(roleA._id)}))).toBe("team_error");
+  expect((await Role.findById(roleA._id))?.name).toBe("Supervisor");
+  expect(await Invitation.countDocuments({organizationId:b.org._id,email:emailStaff})).toBe(0);
+  console.log("PASS cross-company role update and invitation blocked");
   expect(await inviteMember("",form({organizationId:orgB,email:emailStaff,roleId:String(roleB._id)}))).toBe("invitation_sent");
   expect(await Invitation.countDocuments({organizationId:b.org._id,email:emailStaff})).toBe(1);
   state.jar.clear();
@@ -114,6 +142,7 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
   expect(hasPermission(staffContext,"ledger.post")).toBe(false);
   expect(await saveRole("",form({organizationId:orgB,roleId:"",name:"Forbidden",permissions:["sites.view"]}))).toBe("role_error");
   await expect(requirePlatformAdmin()).rejects.toThrow("REDIRECT /no-access");
+  console.log("PASS invited staff persisted with correct company and permissions");
   const staffSession=state.jar.get("siteledger_session")!;
   expect(await requestReset("",form({email:emailStaff}))).toBe("reset_sent");
   const resetToken=state.mail.get("reset:"+emailStaff)!;
@@ -130,6 +159,7 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
   expect(await updateMember("",form({organizationId:orgB,memberId:String(member._id),roleId:String(roleA._id),status:"active"}))).toBe("team_error");
   expect(await updateMember("",form({organizationId:orgB,memberId:String(member._id),roleId:String(roleB._id),status:"inactive"}))).toBe("team_saved");
   expect((await Membership.findById(member._id))?.status).toBe("inactive");
+  console.log("PASS password reset invalidates old session and member status persists");
   state.jar.clear();state.jar.set("siteledger_session",cookieA);
   expect(String((await requireTenant()).organization._id)).toBe(orgA);
   expect(await Audit.countDocuments({organizationId:a.org._id})).toBeGreaterThan(0);
@@ -152,12 +182,21 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
   expect(await Organization.exists({ownerId:c._id,registrationSource:"admin"})).not.toBeNull();
   expect(await PlatformAudit.countDocuments()).toBeGreaterThanOrEqual(2);
   expect(await Session.countDocuments()).toBeGreaterThan(0);
+  expect(await User.countDocuments()).toBe(5);
+  expect(await Organization.countDocuments()).toBe(3);
+  expect(await Membership.countDocuments()).toBe(4);
+  expect(await Role.countDocuments()).toBe(2);
+  console.log("PASS admin MFA, owner onboarding and final record counts: 5 users, 3 companies, 4 memberships, 2 roles");
   const results=await checkRelationships(mongoose.connection.db!);
   expect(Object.values(results).every(value=>value===0)).toBe(true);
   // Deliberately break only the synthetic test fixture, prove the checker catches it, and restore it.
-  await Membership.collection.updateOne({_id:member._id},{$set:{roleId:roleA._id}});
-  expect((await checkRelationships(mongoose.connection.db!))["organization_members.role_same_tenant"]).toBe(1);
-  await Membership.collection.updateOne({_id:member._id},{$set:{roleId:roleB._id}});
-  expect((await checkRelationships(mongoose.connection.db!))["organization_members.role_same_tenant"]).toBe(0);
+  try {
+   await Membership.collection.updateOne({_id:member._id},{$set:{roleId:roleA._id}});
+   expect((await checkRelationships(mongoose.connection.db!))["organization_members.role_same_tenant"]).toBe(1);
+  } finally {
+   await Membership.collection.updateOne({_id:member._id},{$set:{roleId:roleB._id}});
+  }
+  expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(value=>value===0)).toBe(true);
+  console.log("PASS relationship integrity: all checks zero after synthetic corruption detection and restore");
  });
 });

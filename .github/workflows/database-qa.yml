@@ -1,0 +1,79 @@
+name: Database QA (no SMTP)
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: siteledger-database-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  database-qa:
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=slqa
+      MONGODB_DB_NAME: siteledger_test
+      SITELEDGER_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=slqa
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Typecheck, lint and unit tests
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+      # A disposable real replica set. No Atlas credentials, no public port,
+      # no persistent volumes, no SMTP and no deployment.
+      - name: Start isolated MongoDB replica set
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --rm --name siteledger-qa-mongo \
+            --publish 127.0.0.1:27017:27017 \
+            mongo:8.0 --replSet slqa --bind_ip_all
+          for attempt in {1..60}; do
+            if docker exec siteledger-qa-mongo mongosh --quiet --eval 'quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)' >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "MongoDB did not become reachable."
+              exit 1
+            fi
+            sleep 2
+          done
+          docker exec siteledger-qa-mongo mongosh --quiet --eval 'rs.initiate({_id:"slqa",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          for attempt in {1..60}; do
+            if docker exec siteledger-qa-mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)' >/dev/null 2>&1; then
+              echo "MongoDB primary is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Replica set primary election timed out."
+          exit 1
+      - name: Live database connection
+        run: npm run db:check
+      - name: Live writes, validation, rollback and tenant isolation
+        run: npm run test:integration
+      - name: Live relationship integrity
+        run: npm run db:integrity
+      - name: Production build and HTTP smoke tests
+        run: |
+          npm run build
+          npm run smoke
+      - name: Remove disposable database
+        if: always()
+        run: docker rm -f siteledger-qa-mongo 2>/dev/null || true
