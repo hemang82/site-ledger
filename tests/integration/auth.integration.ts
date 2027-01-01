@@ -20,6 +20,7 @@ vi.mock("@/modules/auth/mail",()=>({
  sendAccountLink:async(email:string,token:string,kind:string)=>{state.mail.set(kind+":"+email,token);},
 }));
 import {connectDB} from "@/lib/db";
+import {adminRecord,insertAdmin,checkFirstAdmin} from "../../scripts/admin-setup-core.mjs";
 import {checkRelationships} from "@/lib/database-integrity.mjs";
 import {User,Organization,Membership,Role,Session,Verification,Invitation,Audit,ensureAuthIndexes} from "@/modules/auth/models";
 import {OwnerInvite,PlatformAudit,ensurePlatformIndexes} from "@/modules/platform/models";
@@ -37,7 +38,7 @@ import {periodEnd,periodState} from "@/modules/billing/policy";
 import {adminLogin} from "@/modules/platform/admin-auth";
 import {requirePlatformAdmin} from "@/modules/platform/guard";
 import {hashPassword,digestToken,verifyPassword} from "@/modules/auth/crypto";
-import {decodeBase32,encryptMfaSecret,totpAt} from "@/modules/platform/mfa";
+import {decodeBase32,totpAt} from "@/modules/platform/mfa";
 const pw="integration-only-password-123";
 const emailA="qa-owner-a@example.invalid",emailB="qa-owner-b@example.invalid",emailStaff="qa-staff@example.invalid";
 const form=(values:Record<string,string|string[]>)=>{
@@ -170,9 +171,20 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
   expect(String((await requireTenant()).organization._id)).toBe(orgA);
   expect(await Audit.countDocuments({organizationId:a.org._id})).toBeGreaterThan(0);
   state.jar.clear();
-  const adminEmail="qa-admin@example.invalid",mfaSeed="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",key=randomBytes(32);
+  let adminEmail="qa-admin@example.invalid";const mfaSeed="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",key=randomBytes(32);
   process.env.ADMIN_MFA_ENCRYPTION_KEY=key.toString("base64");
-  await User.create({name:"Demo Admin",email:adminEmail,passwordHash:await hashPassword(pw),verifiedAt:new Date(),platformRole:"super_admin",adminMfaSecret:encryptMfaSecret(mfaSeed,key)});
+  // Exercise the actual new operator bootstrap path against the disposable database.
+  const client=mongoose.connection.getClient();
+  const record=adminRecord({email:adminEmail,password:pw,seed:mfaSeed,key:key.toString("base64")});
+  await expect(insertAdmin(client,"siteledger_test",adminRecord({email:emailA,password:pw,seed:mfaSeed,key:key.toString("base64")}),{firstOnly:true})).rejects.toThrow("already registered");
+  const attempts=await Promise.allSettled([insertAdmin(client,"siteledger_test",record,{firstOnly:true}),insertAdmin(client,"siteledger_test",adminRecord({email:"qa-admin-race@example.invalid",password:pw,seed:mfaSeed,key:key.toString("base64")}),{firstOnly:true})]);
+  expect(attempts.filter(a=>a.status==="fulfilled")).toHaveLength(1);
+  expect(await User.countDocuments({platformRole:"super_admin"})).toBe(1);
+  adminEmail=(await User.findOne({platformRole:"super_admin"}).orFail()).email;
+  expect(await PlatformAudit.countDocuments({action:"admin.bootstrap"})).toBe(1);
+  await expect(checkFirstAdmin(mongoose.connection.db!,adminEmail)).rejects.toThrow("already exists");
+  expect((await User.findOne({email:emailA}))?.platformRole).toBe("user");
+  console.log("PASS guided first administrator: concurrent attempts, existing user protection, atomic audit and real login");
   expect(await login("",form({email:adminEmail,password:pw}))).toBe("invalid_login");
   const code=totpAt(decodeBase32(mfaSeed),Math.floor(Date.now()/30000));
   await redirectTo(adminLogin("",form({email:adminEmail,password:pw,code})),"/admin");
@@ -275,7 +287,8 @@ describe("Phase 3 SaaS billing on real MongoDB",()=>{
   state.jar.clear();
   const adminEmail="qa-billing-admin@example.invalid",seed="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",key=randomBytes(32);
   process.env.ADMIN_MFA_ENCRYPTION_KEY=key.toString("base64");
-  await User.create({name:"Billing Admin",email:adminEmail,passwordHash:await hashPassword(pw),verifiedAt:new Date(),platformRole:"super_admin",adminMfaSecret:encryptMfaSecret(seed,key)});
+  await insertAdmin(mongoose.connection.getClient(),"siteledger_test",adminRecord({email:adminEmail,password:pw,seed,key:key.toString("base64")}));
+  await expect(insertAdmin(mongoose.connection.getClient(),"siteledger_test",adminRecord({email:adminEmail,password:pw,seed,key:key.toString("base64")}))).rejects.toThrow("Account exists");
   const code=totpAt(decodeBase32(seed),Math.floor(Date.now()/30000));
   await redirectTo(adminLogin("",form({email:adminEmail,password:pw,code})),"/admin");
   const adminCookie=state.jar.get("siteledger_session")!;

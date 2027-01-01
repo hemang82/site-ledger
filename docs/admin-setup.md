@@ -5,7 +5,18 @@
 
 Use a dedicated development database on a MongoDB replica set without SMTP unless email auth is explicitly enabled. Configure APP_URL, MONGODB_URI and MONGODB_DB_NAME in the private local environment. No credentials are supplied in this repository.
 
-## Bootstrap (operator only)
+## Recommended: guided setup on your development computer
+
+1. Ensure `.env.local` has the existing MongoDB URI and `MONGODB_DB_NAME=siteledger_dev`. Stop the running development server and run `npm run db:check`.
+2. Run `npm run admin:setup` in a private Windows CMD/PowerShell or other interactive terminal. This command is for the first platform administrator only; it refuses a production/test database, an existing platform admin, or reusing an existing company user's email.
+3. Enter a separate admin email and a unique password of 16–128 characters. Password fields do not echo. No email or SMTP connection is required.
+4. In a trusted authenticator app choose manual key entry (time-based, 6 digits, 30 seconds, SHA-1). Enter the private setup key shown only during local enrollment. Enter the current code in the setup command. Never paste the seed, password or code into chat or logs.
+5. Type `CREATE` to confirm. If no MFA encryption key exists, the command safely saves a random 32-byte key in `.env.local` without changing MongoDB or unrelated settings. A configured key is reused, never replaced. Password and TOTP seed are not saved to the environment file. A successful insert creates the dedicated admin and an audit event in one replica-set transaction.
+6. Keep `.env.local` and a secure backup of the MFA encryption key private; never commit it. Clear the visible local enrollment key from the terminal. Start `npm run dev` and visit http://localhost:3000/admin/login with the new admin email, password and a current authenticator code.
+
+If setup reports an existing admin, stop and use the existing admin login. It does not reset or promote accounts. Keep the existing encryption key. Fix any conflicting shell or `.env.development.local` settings first. If a previous process crashed and left `.env.admin-setup.lock`, delete only that stale lock after verifying that setup is not running. If the final database transaction fails after the key was saved, keep the key and retry; the command checks for an existing administrator before writing. The guided command is not an administrator recovery workflow.
+
+## Advanced bootstrap (operator only)
 
 1. Generate a random 32-byte key with a trusted local secret generator (for example, `openssl rand -base64 32`) and store as ADMIN_MFA_ENCRYPTION_KEY. Keep this runtime key in a secret manager; losing it prevents verification of existing administrator authenticator secrets.
 2. Generate a random 20-byte Base32 authenticator seed locally, for example using Python's `base64.b32encode(secrets.token_bytes(20)).decode()`. Store it only in the operator's private configuration as ADMIN_BOOTSTRAP_TOTP_SECRET. Register the same seed manually in a trusted authenticator using time-based SHA-1, 6 digits, 30-second period.

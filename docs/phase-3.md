@@ -23,3 +23,17 @@
 ## QA
 npm run typecheck; npm run lint; npm test; npm run build; npm run smoke.
 Use the existing disposable replica-set GitHub workflow for actual DB integration: auth regression, invalid input, admin/owner authorization, trial uniqueness, pending uniqueness, concurrent approval, snapshot price, suspension, rejection/retry, renewal, archive, and relation checks. Never run integration against a populated dev/production database.
+
+
+## Local smoke walkthrough (development only)
+
+After pulling the latest `development` branch, stop the dev server and run `npm run db:check`. If no platform admin exists, run `npm run admin:setup` locally (see [administrator setup](admin-setup.md)); keep secrets private. Start `npm run dev` and open `/admin/login`. Use a separate browser profile or private window for the company owner login so admin and owner sessions do not replace each other.
+
+- Create a clearly labelled demo plan in `/admin/plans`, e.g. monthly ₹999, yearly ₹9,999, trial 7 days, site limit 5, user limit 10 and selected features. No plans or prices are automatically seeded.
+- Register a new demo company with a separate email at `/register`, then sign in normally at `/login`. No SMTP is needed.
+- Confirm that the company appears under `/admin/companies`. Open its record and start the trial. Confirm the dates on the owner subscription screen.
+- In the owner session, select the demo plan and monthly period, use the exact demo price and a unique synthetic reference such as `DEV-QA-001` (choose a new reference for each run); submit the entry as **test data only**. Do not send real money. In admin, verify the record is pending and approve it with a note explicitly identifying the simulated QA payment. Confirm the paid period starts after trial end. Check that a repeat approval cannot create another period.
+- Repeat with a rejected demo payment, and verify suspension blocks workspace access while restoration restores it. Run `npm run db:integrity` against the configured development application database (read-only).
+- Check the English/Gujarati switch and new screens at desktop and phone widths. This is local visual and interaction acceptance, separate from the automated isolated MongoDB suite.
+
+Keep demo records in the development database only; do not run this walkthrough in production or mistake simulated payments for actual money received.

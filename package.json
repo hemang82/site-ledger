@@ -16,7 +16,8 @@
     "test:integration": "node --env-file-if-exists=.env.local node_modules/vitest/vitest.mjs run --config vitest.integration.config.mjs",
     "db:integrity": "node --env-file-if-exists=.env.local scripts/check-integrity.mjs",
     "db:check": "node --env-file-if-exists=.env.local scripts/check-db.mjs",
-    "admin:bootstrap": "node --env-file-if-exists=.env.local scripts/bootstrap-admin.mjs"
+    "admin:bootstrap": "node --env-file-if-exists=.env.local scripts/bootstrap-admin.mjs",
+    "admin:setup": "node scripts/setup-admin.mjs"
   },
   "dependencies": {
     "decimal.js": "^10.6.0",
