@@ -108,3 +108,30 @@ select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .billing-row>.state-chip{flex-shrink:0}
 .payment-review{border-top:1px solid var(--line);padding-top:14px}
 @media(max-width:800px){.mobile-nav a{min-width:0;overflow-wrap:anywhere;line-height:1.2;padding:0 2px}.mobile-nav{gap:3px}.billing-row{flex-wrap:wrap}}
+
+/* Phase 4 company masters: responsive forms and compact record lists. */
+.master-field{min-width:0;font-size:14px}
+.master-field textarea{display:block;width:100%;border:1px solid var(--input-line);border-radius:9px;margin-top:6px;padding:11px 12px;background:var(--surface);color:var(--ink);resize:vertical}
+.master-field textarea:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.master-record{display:grid;gap:10px;border-top:1px solid var(--line);padding:14px 0;min-width:0}
+.master-details summary{min-height:44px;display:flex;align-items:center;gap:8px;list-style:none;background:var(--primary-soft);border-radius:8px;padding:9px 12px}
+.master-details summary::before{content:"+";font-weight:800}
+.master-details[open]>summary::before{content:"−"}
+.master-details summary::-webkit-details-marker{display:none}
+.master-bank-info{background:var(--primary-soft);border-radius:10px;padding:14px;overflow-wrap:anywhere}
+.site-assignment-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px}
+.workspace-mobile-menu{display:none}
+@media(max-width:800px){
+ .workspace-mobile-menu{display:block;position:relative}
+ .workspace-mobile-menu summary{list-style:none;cursor:pointer}
+ .workspace-mobile-menu summary::-webkit-details-marker{display:none}
+ .workspace-mobile-menu nav{position:absolute;z-index:30;right:0;top:calc(100% + 8px);width:min(250px,85vw);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 12px 30px #0b142626}
+ .workspace-mobile-menu nav a{display:flex;gap:10px;align-items:center;padding:11px;min-height:44px;border-radius:7px;font-size:14px}
+ .workspace-mobile-menu nav a[aria-current="page"]{background:var(--primary-soft);color:var(--primary);font-weight:600}
+ .master-field input,.master-field textarea,.master-field select{font-size:16px}
+ .page-heading{align-items:flex-start;flex-wrap:wrap}
+}
+
+.workspace-sidebar{overflow-y:auto}
+
+@media(max-width:480px){.workspace-mobile-menu nav{position:fixed;top:110px;left:14px;right:14px;width:auto;max-height:calc(100dvh - 190px);overflow:auto}}
