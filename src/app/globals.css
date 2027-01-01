@@ -188,3 +188,13 @@ select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
  .attendance-print thead{display:table-header-group}
  .attendance-print tr{break-inside:avoid}
 }
+
+/* Attendance and manual advance entry share the same responsive save flow. */
+.hajari-upad-toolbar{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--primary-soft);align-items:end}
+.hajari-upad-toolbar label,.hajari-upad-row label{min-width:0;font-size:12px}
+.hajari-upad-toolbar select,.hajari-upad-row input,.hajari-upad-row select{font-size:16px;padding:8px;margin-top:4px;min-width:0;width:100%}
+.hajari-upad-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start;padding-top:8px;border-top:1px dashed var(--line)}
+.hajari-upad-saved{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;align-self:center}
+.hajari-upad-row>p,.hajari-upad-row>label:has(select){grid-column:1/-1}
+@media(min-width:640px){.hajari-upad-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.hajari-upad-row{grid-template-columns:minmax(0,.85fr) minmax(0,.75fr) minmax(0,1.5fr);align-items:center}.hajari-upad-row>label:has(select){grid-column:auto}}
+@media(min-width:1024px){.hajari-upad-row{grid-column:1/-1}}

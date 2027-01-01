@@ -42,6 +42,8 @@ export const entryInput=z.object({...identity,creationKey:z.uuidv4().transform(v
   if(v.kind!=="out"||v.category!=="labor"||!v.workerId||!v.siteId||!v.paymentType||!v.mode||v.party)invalid("workerId");
  }else if(v.workerId||v.paymentType||v.mode)invalid("workerId");
 });
+export type FinancialEntryInput=z.infer<typeof entryInput>;
+export function accountPaymentMode(type:AccountType):PaymentMode{return type==="bank"?"bank_transfer":type;}
 export const voidInput=z.object({organizationId:id,recordId:id,revision:revisionInput,reason:cleanText(300,3)});
 export function ledgerFeatureAllowed(plan:{features:string[]}|null){return !plan||plan.features.includes("ledger");}
 export function payrollFeatureAllowed(plan:{features:string[]}|null){return !plan||plan.features.includes("ledger")&&plan.features.includes("workers");}

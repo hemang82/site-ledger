@@ -546,5 +546,21 @@
   "finance_export": "CSV એક્સપોર્ટ",
   "finance_print": "પ્રિન્ટ / PDF સાચવો",
   "finance_export_limit": "ખૂબ વધુ નોંધો. તારીખ અથવા ખાતાનું ફિલ્ટર મર્યાદિત કરો.",
-  "finance_upad_action": "ઉપાડ / પગાર નોંધો"
+  "finance_upad_action": "ઉપાડ / પગાર નોંધો",
+  "attendance_upad_title": "હાજરી સાથે ઉપાડ નોંધો",
+  "attendance_upad_note": "ખરેખર આપેલો ઉપાડ જ લખો. ઉપાડ ન આપ્યો હોય તો ખાલી અથવા શૂન્ય રાખો. પસંદ કરેલી તારીખ અને સાઇટનો ઉપાડ ખાતાવહીમાં જોડાશે.",
+  "attendance_upad_default_account": "ડિફૉલ્ટ ચુકવણી ખાતું (વૈકલ્પિક)",
+  "attendance_upad_choose_each": "દરેક મજૂર માટે ખાતું પસંદ કરો",
+  "attendance_upad_amount": "નવો ઉપાડ (₹)",
+  "attendance_upad_already": "આ તારીખે નોંધાયેલ ઉપાડ (બધી સાઇટ)",
+  "attendance_upad_no_account": "આ તારીખ અને સાઇટ માટે સક્રિય ખાતું ઉપલબ્ધ નથી. યોગ્ય ખાતું ઉમેરો અથવા પસંદ કરો.",
+  "attendance_upad_mark_required": "આ તારીખ અને સાઇટ માટે મજૂરની હાજરી પહેલાં નોંધો, અથવા સાચવેલી હાજરી બદલાઈ હોય તો રિફ્રેશ કરો.",
+  "attendance_upad_invalid_amount": "બે દશાંશ સુધીની માન્ય હકારાત્મક રકમ દાખલ કરો.",
+  "attendance_upad_additional": "ખરેખર બીજી ચુકવણી કરી હોય તો જ વધારાની રકમ નોંધો.",
+  "attendance_upad_new_total": "નવા ઉપાડની કુલ રકમ (આ પેજ)",
+  "attendance_upad_save": "હાજરી અને ઉપાડ સાચવો",
+  "attendance_upad_saved": "હાજરી અને ઉપાડ સાચવ્યા. ખાતાની બેલેન્સ અને ખાતાવહી અપડેટ થઈ.",
+  "attendance_upad_conflict": "ઉપાડની આ વિનંતી પહેલેથી નોંધાઈ છે. ફરી પ્રયાસ કરતાં પહેલાં રિફ્રેશ કરીને અગાઉનો ઉપાડ તપાસો.",
+  "attendance_upad_rollback": "આ વખતની બેચ સાચવાઈ નથી. અગાઉની નોંધોમાં ફેરફાર થયો નથી.",
+  "attendance_upad_discard_confirm": "હાજરી અથવા ઉપાડના ફેરફારો સાચવ્યા વિના બહાર નીકળવું છે?"
 }

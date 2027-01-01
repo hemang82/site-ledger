@@ -796,3 +796,63 @@ describe("Phase 7 manual multi-account ledger and worker payment integration",()
   state.jar.clear();
  },60000);
 });
+
+describe("Phase 7 Hajari end-of-day manual Upad batch",()=>{
+ it("atomically saves attendance, multiple accounts and linked advances; protects retries, existing marks and tenant scope",async()=>{
+  const {FinanceAccount,LedgerEntry,LedgerPosting,WorkerPayment}=await import("@/modules/finance/models");
+  const {accountOptions,payrollDetails}=await import("@/modules/finance/read");
+  const {dailyUpadTotals}=await import("@/modules/attendance/read");
+  const aUser=await User.findOne({email:emailA}).orFail(),bUser=await User.findOne({email:emailB}).orFail(),a=await Organization.findOne({ownerId:aUser._id}).orFail(),b=await Organization.findOne({ownerId:bUser._id}).orFail();
+  const aId=String(a._id),bId=String(b._id),w=await Worker.findOne({organizationId:aId,name:"QA Worker A"}).orFail(),w2=await Worker.findOne({organizationId:aId,name:"QA Worker A2"}).orFail(),wb=await Worker.findOne({organizationId:bId,name:"QA Visible Worker B1"}).orFail();
+  const h=await FinanceAccount.findOne({organizationId:aId,name:"QA HDFC"}).orFail(),s=await FinanceAccount.findOne({organizationId:aId,name:"QA SBI"}).orFail(),bankB=await FinanceAccount.findOne({organizationId:bId,name:"QA Visible B Bank"}).orFail();
+  const hid=String(h._id),sid=String(s._id),day="2024-03-15",failedDay="2024-03-16";
+  const loginAs=async(email:string,password=pw)=>{state.jar.clear();await redirectTo(login("",form({email,password})),"/workspace");};
+  const mark=(worker:typeof w,revision=0,status="P")=>({workerId:String(worker._id),siteId:String(worker.siteId),revision,workerRevision:worker.revision,status,otHalfHours:0,remark:"QA end of day"});
+  const pay=(worker:typeof w,accountId:string,amount:string,attendanceRevision=0)=>({workerId:String(worker._id),siteId:String(worker.siteId),attendanceRevision,creationKey:randomUUID(),accountId,amount});
+  const save=(organizationId:string,date:string,rows:unknown[],upads:unknown[])=>saveAttendance("",form({organizationId,date,rows:JSON.stringify(rows),upads:JSON.stringify(upads)}));
+  await loginAs(emailA);
+  const getBalances=async()=>Object.fromEntries((await accountOptions(await requireTenant())).map(x=>[x.name,BigInt(x.balance)]));
+  const initialBalances=await getBalances(),initialLedger=await LedgerEntry.countDocuments({organizationId:aId}),initialPostings=await LedgerPosting.countDocuments({organizationId:aId}),initialPayments=await WorkerPayment.countDocuments({organizationId:aId}),initialAudits=await Audit.countDocuments({organizationId:aId});
+  const first=pay(w,hid,"125.50"),second=pay(w2,sid,"90.00");
+  // The first payment and both marks would normally succeed. The second overdraft must roll everything back.
+  expect(await save(aId,failedDay,[mark(w),mark(w2)],[pay(w,hid,"50"),pay(w2,sid,"99999")])).toBe("finance_insufficient_balance");
+  expect(await Attendance.countDocuments({organizationId:aId,date:failedDay})).toBe(0);
+  expect(await LedgerEntry.countDocuments({organizationId:aId})).toBe(initialLedger);expect(await LedgerPosting.countDocuments({organizationId:aId})).toBe(initialPostings);expect(await WorkerPayment.countDocuments({organizationId:aId})).toBe(initialPayments);expect(await Audit.countDocuments({organizationId:aId})).toBe(initialAudits);
+  expect(await getBalances()).toEqual(initialBalances);
+  expect(await save(aId,failedDay,[mark(w)],[pay(w,String(bankB._id),"10")])).toBe("finance_account_unavailable");
+  expect(await Attendance.countDocuments({organizationId:aId,date:failedDay})).toBe(0);
+  // An absent or unmarked worker must not be fabricated by the payment payload.
+  expect(await save(aId,failedDay,[],[pay(w,hid,"10",1)])).toBe("attendance_upad_mark_required");
+  expect(await save(aId,day,[mark(w),mark(w2,0,"H")],[first,second])).toBe("attendance_upad_saved");
+  expect(await Attendance.countDocuments({organizationId:aId,date:day})).toBe(2);
+  const linked=await LedgerEntry.find({organizationId:aId,date:day,source:"worker"}).sort({amountPaise:1}).lean();
+  expect(linked.map(e=>e.amountPaise)).toEqual([9000,12550]);
+  const payments=await WorkerPayment.find({organizationId:aId,date:day}).lean();
+  expect(payments).toHaveLength(2);
+  for(const p of payments){const e=linked.find(x=>String(x._id)===String(p.ledgerEntryId));expect(String(e?.workerPaymentId)).toBe(String(p._id));expect(p.mode).toBe("bank_transfer");expect(e?.amountPaise).toBe(p.amountPaise);expect(String(e?.accountId)).toBe(String(p.accountId));}
+  expect(await getBalances()).toMatchObject({"QA HDFC":initialBalances["QA HDFC"]-BigInt(12550),"QA SBI":initialBalances["QA SBI"]-BigInt(9000)});
+  const ctx=await requireTenant(),totals=await dailyUpadTotals(ctx,day,[w._id,w2._id]);expect(totals.get(String(w._id))).toBe("12550");expect(totals.get(String(w2._id))).toBe("9000");
+  const p=await payrollDetails(ctx,String(w._id),day,day,1,25);expect(p?.balance.earned).toBe(BigInt(w.dailyRatePaise));expect(p?.balance.paid).toBe(BigInt(12550));
+  // Replaying a combined batch with old mark revisions cannot duplicate credits or debits.
+  expect(await save(aId,day,[mark(w),mark(w2,0,"H")],[first,second])).toBe("attendance_conflict");
+  expect(await WorkerPayment.countDocuments({organizationId:aId,date:day})).toBe(2);
+  const extra=pay(w,hid,"25.00",1);
+  const concurrent=await Promise.all([save(aId,day,[],[extra]),save(aId,day,[],[extra])]);
+  expect(concurrent.sort()).toEqual(["attendance_upad_conflict","attendance_upad_saved"]);
+  expect((await Attendance.findOne({organizationId:aId,date:day,workerId:w._id}))?.revision).toBe(1);
+  expect(await WorkerPayment.countDocuments({organizationId:aId,date:day})).toBe(3);
+  expect(await save(aId,day,[mark(w,1,"H")],[pay(w,hid,"10",1)])).toBe("attendance_upad_saved");
+  expect((await Attendance.findOne({organizationId:aId,date:day,workerId:w._id}))?.revision).toBe(2);
+  expect((await dailyUpadTotals(await requireTenant(),day,[w._id])).get(String(w._id))).toBe("16050");
+  expect(await save(aId,day,[],[pay(w,hid,"1",1)])).toBe("attendance_upad_mark_required");
+  expect(await getBalances()).toMatchObject({"QA HDFC":initialBalances["QA HDFC"]-BigInt(16050),"QA SBI":initialBalances["QA SBI"]-BigInt(9000)});
+  await loginAs(emailStaff,"integration-new-password-456");
+  const restricted=await requireTenant();
+  expect((await dailyUpadTotals(restricted,day,[w._id,wb._id])).size).toBe(0);
+  expect(await save(bId,day,[mark(wb)],[pay(wb,String(bankB._id),"10")])).toBe("no_access");
+  expect(await Attendance.countDocuments({organizationId:bId,date:day})).toBe(0);
+  expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
+  console.log("PASS atomic end-of-day Hajari/Upad, different accounts, rollback on insufficient balance or foreign account, saved-mark-only payment, replay protection, daily totals and scoped denial");
+  state.jar.clear();
+ },60000);
+});

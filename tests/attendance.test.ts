@@ -1,7 +1,7 @@
 import {describe,it,expect,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 vi.mock("next/headers",()=>({cookies:async()=>({})}));
-import {attendanceBatchSchema,wagePaise,parseOt,allowedAttendanceDate,shiftDate,daysInMonth,monthValid,exactMoney,decimalMoney,csvCell,attendanceFeatureAllowed} from "../src/modules/attendance/policy";
+import {attendanceBatchSchema,attendanceDaySchema,upadAmountState,wagePaise,parseOt,allowedAttendanceDate,shiftDate,daysInMonth,monthValid,exactMoney,decimalMoney,csvCell,attendanceFeatureAllowed} from "../src/modules/attendance/policy";
 import {Attendance} from "../src/modules/attendance/models";
 import {attendanceScope,canListAttendance,canViewAttendanceReport,canExportAttendanceReport} from "../src/modules/attendance/access";
 import type {TenantContext} from "../src/modules/masters/access";
@@ -28,6 +28,20 @@ describe("attendance policy",()=>{
   for(const patch of [{status:"X"},{otHalfHours:33},{otHalfHours:0.5},{revision:-1},{workerId:"wrong"},{remark:"x".repeat(301)}])expect(attendanceBatchSchema.safeParse({...input,rows:[{...row,...patch}]}).success).toBe(false);
   expect(attendanceBatchSchema.safeParse({...input,rows:[row,row]}).success).toBe(false);
   expect(attendanceBatchSchema.safeParse({...input,rows:[]}).success).toBe(false);
+ });
+ it("accepts optional Upad with marks or for an already saved mark; rejects duplicates, stale site/revision and invalid money",()=>{
+  const upad={workerId:worker,siteId:site,attendanceRevision:0,accountId:org,creationKey:"d0565386-caca-4f32-8fce-49b3387b277f",amount:"125.50"};
+  const batch={...input,upads:[upad]};
+  expect(attendanceDaySchema.parse(batch).upads[0].amount).toBe(12550);
+  expect(attendanceDaySchema.safeParse({...input,rows:[],upads:[{...upad,attendanceRevision:1}]}).success).toBe(true);
+  expect(attendanceDaySchema.safeParse({...input,rows:[],upads:[upad]}).success).toBe(false);
+  expect(attendanceDaySchema.safeParse({...input,rows:[],upads:[]}).success).toBe(false);
+  expect(attendanceDaySchema.safeParse({...batch,upads:[upad,upad]}).success).toBe(false);
+  for(const patch of [{siteId:org},{attendanceRevision:1},{amount:"0"},{amount:"-1"},{amount:"1.001"},{amount:"1e5"},{creationKey:"invalid"},{accountId:"invalid"}])expect(attendanceDaySchema.safeParse({...batch,upads:[{...upad,...patch}]}).success).toBe(false);
+  expect(attendanceDaySchema.safeParse({...input,rows:[],upads:[{...upad,attendanceRevision:1},{...upad,workerId:site,attendanceRevision:1}]}).success).toBe(false);
+  for(const blank of [""," ","0","0.00","00"])expect(upadAmountState(blank).kind).toBe("empty");
+  for(const invalid of ["-0","1.001","1e2","0.000","NaN","1000000000000.00"])expect(upadAmountState(invalid).kind).toBe("invalid");
+  expect(upadAmountState("123.45")).toEqual({kind:"valid",paise:12345});
  });
  it("uses valid IST calendar days and leap-month matrix",()=>{
   expect(allowedAttendanceDate("2024-02-29","2024-03-01")).toBe(true);expect(allowedAttendanceDate("2024-02-30","2024-03-01")).toBe(false);

@@ -9,11 +9,15 @@ import {Site} from "../masters/models";
 import {Worker} from "../labor/models";
 import {indiaToday} from "../billing/read";
 import {Attendance} from "./models";
-import {attendanceBatchSchema,attendanceBulkSchema,allowedAttendanceDate,shiftDate,wagePaise,maxBulk,type AttendanceStatus} from "./policy";
+import {attendanceDaySchema,attendanceBulkSchema,allowedAttendanceDate,shiftDate,wagePaise,maxBulk,type AttendanceStatus} from "./policy";
 import {actorCan,attendanceAnchor,enforceAttendanceFeature} from "./access";
 import {unmarkedPipeline,type DayRecord} from "./read";
+import {canPostPayroll} from "../finance/access";
+import {FinanceAccount} from "../finance/models";
+import {accountPaymentMode} from "../finance/policy";
+import {writeFinancialEntry} from "../finance/entry-write";
 
-function refresh(){for(const path of ["/workspace","/workspace/attendance","/workspace/attendance/report","/workspace/workers","/workspace/payroll"])revalidatePath(path);}
+function refresh(){for(const path of ["/workspace","/workspace/attendance","/workspace/attendance/report","/workspace/workers","/workspace/payroll","/workspace/accounts","/workspace/ledger"])revalidatePath(path);}
 function errorCode(error:unknown){
  if(error instanceof MasterError)return error.message;
  if(typeof error==="object"&&error!==null&&"code" in error&&error.code===11000)return "attendance_conflict";
@@ -23,19 +27,20 @@ async function audit(ctx:TenantContext,session:ClientSession,action:string,id:Ty
  await Audit.create([{organizationId:ctx.organization._id,actorId:ctx.user._id,action,entityId:id,details}],{session});
 }
 export async function saveAttendance(_:string,form:FormData):Promise<string>{
- const ctx=await requireTenant(),raw=form.get("rows");
- if(typeof raw!=="string"||raw.length>100000)return "attendance_invalid";
- let rows:unknown;try{rows=JSON.parse(raw);}catch{return "attendance_invalid";}
- const parsed=attendanceBatchSchema.safeParse({organizationId:form.get("organizationId"),date:form.get("date"),rows});
+ const ctx=await requireTenant(),raw=form.get("rows"),rawUpads=form.get("upads")??"[]";
+ if(typeof raw!=="string"||raw.length>100000||typeof rawUpads!=="string"||rawUpads.length>50000)return "attendance_invalid";
+ let rows:unknown,upads:unknown;try{rows=JSON.parse(raw);upads=JSON.parse(rawUpads);}catch{return "attendance_invalid";}
+ const parsed=attendanceDaySchema.safeParse({organizationId:form.get("organizationId"),date:form.get("date"),rows,upads});
  if(!parsed.success)return "attendance_invalid";
  const p=parsed.data;if(!allowedAttendanceDate(p.date,indiaToday()))return "attendance_invalid_date";
  if(String(ctx.organization._id)!==p.organizationId)return "no_access";
- const first=p.rows[0],firstPermission=first.revision?"attendance.update":"attendance.create";
- if(!hasPermission(ctx,firstPermission,first.siteId)||!hasPermission(ctx,"attendance.view",first.siteId))return "no_access";
+ if(p.upads.length&&!canPostPayroll(ctx))return "no_access";
+ const first=p.rows[0],firstSite=first?.siteId??p.upads[0].siteId,firstPermission=first?(first.revision?"attendance.update":"attendance.create"):"attendance.view";
+ if(!hasPermission(ctx,firstPermission,firstSite)||!hasPermission(ctx,"attendance.view",firstSite))return "no_access";
  try{
   const db=await connectDB();
   await db.connection.transaction(async session=>{
-   const auth=await authorizeMaster(ctx,session,firstPermission,first.siteId,"attendance.view");
+   const auth=await authorizeMaster(ctx,session,firstPermission,firstSite,"attendance.view");
    await enforceAttendanceFeature(p.organizationId,session);
    // The company lock serializes attendance writes with worker/site/role changes.
    for(const r of p.rows){
@@ -63,9 +68,20 @@ export async function saveAttendance(_:string,form:FormData):Promise<string>{
      await audit(ctx,session,"attendance.create",record._id,{date:p.date,workerId:r.workerId,siteId:r.siteId,status:r.status,otHalfHours:r.otHalfHours});
     }
    }
+   for(const upad of p.upads){
+    // Require a mark for exactly this worker/day/site. For changed marks, validate the new revision.
+    const changed=p.rows.find(r=>r.workerId===upad.workerId);
+    const expectedRevision=upad.attendanceRevision+(changed?1:0);
+    if(!actorCan(auth,"attendance.view",upad.siteId))throw new MasterError("no_access");
+    const mark=await Attendance.findOne({organizationId:p.organizationId,date:p.date,workerId:upad.workerId,siteId:upad.siteId,revision:expectedRevision}).select("_id").session(session);
+    if(!mark)throw new MasterError("attendance_upad_mark_required");
+    const account=await FinanceAccount.findOne({_id:upad.accountId,organizationId:p.organizationId,active:true}).select("type").session(session);
+    if(!account)throw new MasterError("finance_account_unavailable");
+    await writeFinancialEntry(ctx,auth,{organizationId:p.organizationId,recordId:"",revision:0,creationKey:upad.creationKey,source:"worker",kind:"out",date:p.date,amount:upad.amount,accountId:upad.accountId,toAccountId:"",siteId:upad.siteId,category:"labor",party:"",reference:"",note:"",workerId:upad.workerId,paymentType:"upad",mode:accountPaymentMode(account.type)},session);
+   }
   });
- }catch(error){return errorCode(error);}
- refresh();return "attendance_saved";
+ }catch(error){const code=errorCode(error);return code==="finance_already_saved"?"attendance_upad_conflict":code;}
+ refresh();return p.upads.length?"attendance_upad_saved":"attendance_saved";
 }
 export async function bulkAttendance(_:string,form:FormData):Promise<string>{
  const ctx=await requireTenant(),parsed=attendanceBulkSchema.safeParse(Object.fromEntries(form));

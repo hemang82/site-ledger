@@ -2,6 +2,8 @@ import "server-only";
 import type {PipelineStage,Types} from "mongoose";
 import {Attendance} from "./models";
 import {Worker} from "../labor/models";
+import {WorkerPayment} from "../finance/models";
+import {canListPayroll} from "../finance/access";
 import {Site} from "../masters/models";
 import {attendanceSiteScope,attendanceScope,canViewAttendanceReport} from "./access";
 import type {TenantContext} from "../masters/access";
@@ -54,4 +56,14 @@ export async function attendanceReport(ctx:TenantContext,mode:"day"|"month",date
  if(docs.length>maxReportRecords||new Set(docs.map(r=>String(r.workerId))).size>maxReportWorkers)return {error:"attendance_report_limit" as const,records:[],sites};
  const records=docs.map(r=>({workerId:String(r.workerId),name:r.workerNameSnapshot,date:r.date,siteId:String(r.siteId),status:r.status,otHalfHours:r.otHalfHours,rateSnapshotPaise:r.rateSnapshotPaise,otRateSnapshotPaise:r.otRateSnapshotPaise,wagePaise:r.wagePaise,remark:r.remark}));
  return {error:null,records,sites};
+}
+
+/** Posted advances for the selected day, across all sites, visible only to full-payroll readers. */
+export async function dailyUpadTotals(ctx:TenantContext,date:string,workerIds:Types.ObjectId[]){
+ if(!canListPayroll(ctx)||!workerIds.length)return new Map<string,string>();
+ const rows=await WorkerPayment.aggregate<{_id:Types.ObjectId;total:Types.Decimal128}>([
+  {$match:{organizationId:ctx.organization._id,date,workerId:{$in:workerIds},status:"posted",type:"upad"}},
+  {$group:{_id:"$workerId",total:{$sum:{$toDecimal:{$toLong:"$amountPaise"}}}}},
+ ]);
+ return new Map(rows.map(r=>[String(r._id),r.total.toString()]));
 }

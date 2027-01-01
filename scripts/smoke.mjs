@@ -42,7 +42,7 @@ try {
       const db=client.db("siteledger_test");
       for(const [email,admin,paths] of [
         ["qa-billing-admin@example.invalid",true,["/admin","/admin/companies","/admin/plans","/admin/payments?status=all","/admin/subscriptions?state=all"]],
-        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance?date=2024-03-10","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger","/workspace/payroll","/workspace/financial-categories"]],
+        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance?date=2024-03-10","/workspace/attendance?date=2024-03-15","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger","/workspace/payroll","/workspace/financial-categories"]],
         ["qa-staff@example.invalid",false,["/workspace","/workspace/sites","/workspace/workers","/workspace/attendance?date=2024-03-12","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger"]],
       ]){
         const user=await db.collection("users").findOne({email});
@@ -73,6 +73,8 @@ try {
           if(path==="/workspace/trades")assert.match(html,/QA Scaffolding/);
           if(path==="/workspace/contractors")assert.match(html,/QA Contractor A/);
           if(path.startsWith("/workspace/attendance")){
+            if(path.includes("date=2024-03-15")){assert.match(html,/Record Upad with Hajari/);assert.match(html,/New Upad/);assert.match(html,/160\.50/);assert.match(html,/QA HDFC/);assert.match(html,/QA SBI/);}
+            if(email==="qa-staff@example.invalid")assert.doesNotMatch(html,/Record Upad with Hajari|New Upad|QA HDFC|QA SBI/);
             if(email==="qa-owner-a@example.invalid"){assert.match(html,/QA Worker A/);assert.doesNotMatch(html,/QA Visible Worker B1|QA Hidden Worker B2/);}
             if(email==="qa-staff@example.invalid"){assert.match(html,/QA Visible Worker B1/);assert.doesNotMatch(html,/QA Hidden Worker B2|QA Worker A/);}
           }

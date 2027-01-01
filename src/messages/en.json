@@ -546,5 +546,21 @@
   "finance_export": "Export CSV",
   "finance_print": "Print / save PDF",
   "finance_export_limit": "Too many rows. Narrow the date or account filter.",
-  "finance_upad_action": "Record Upad / Paghar"
+  "finance_upad_action": "Record Upad / Paghar",
+  "attendance_upad_title": "Record Upad with Hajari",
+  "attendance_upad_note": "Enter only actual manual advances. Leave blank or zero if nothing was paid. A new Upad is recorded on the selected date and site and linked to Khatabook.",
+  "attendance_upad_default_account": "Default payment account (optional)",
+  "attendance_upad_choose_each": "Choose account for each worker",
+  "attendance_upad_amount": "New Upad (₹)",
+  "attendance_upad_already": "Upad already saved on this date (all sites)",
+  "attendance_upad_no_account": "No active account available for this date and site. Add or select an eligible account.",
+  "attendance_upad_mark_required": "First mark Hajari for this worker on this date/site, or refresh if the saved mark changed.",
+  "attendance_upad_invalid_amount": "Enter a valid positive amount with up to 2 decimal places.",
+  "attendance_upad_additional": "Only enter an additional amount if another payment was actually made.",
+  "attendance_upad_new_total": "New Upad total (this page)",
+  "attendance_upad_save": "Save Hajari & Upad",
+  "attendance_upad_saved": "Hajari and Upad changes saved. Account balances and Khatabook were updated.",
+  "attendance_upad_conflict": "An Upad request was already recorded. Refresh and review the saved advances before trying again.",
+  "attendance_upad_rollback": "The current batch was not saved. Previously saved entries remain unchanged.",
+  "attendance_upad_discard_confirm": "Leave without saving your Hajari or Upad changes?"
 }
