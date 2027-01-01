@@ -198,3 +198,28 @@ select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .hajari-upad-row>p,.hajari-upad-row>label:has(select){grid-column:1/-1}
 @media(min-width:640px){.hajari-upad-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.hajari-upad-row{grid-template-columns:minmax(0,.85fr) minmax(0,.75fr) minmax(0,1.5fr);align-items:center}.hajari-upad-row>label:has(select){grid-column:auto}}
 @media(min-width:1024px){.hajari-upad-row{grid-column:1/-1}}
+
+/* Simple account statement: no project controls, no horizontal scrolling on phones. */
+.bank-overview{display:grid;gap:16px}
+.bank-account-top{display:grid;gap:14px;align-items:center}
+.bank-current-balance{background:var(--primary-soft);color:var(--primary-hover);border-radius:10px;padding:14px 16px;display:grid;gap:4px;min-width:0}
+.bank-current-balance span{font-size:13px}.bank-current-balance strong{font-size:clamp(1.5rem,3vw,2.3rem);line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.bank-total-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.bank-total-grid>div{border:1px solid var(--line);border-radius:9px;display:grid;gap:4px;padding:10px;min-width:0}
+.bank-total-grid strong{font-size:clamp(.83rem,2.1vw,1.1rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bank-positive{color:var(--success)}.bank-negative{color:var(--danger)}
+.bank-entry-toggle{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bank-entry-toggle button{display:flex;align-items:center;justify-content:center;gap:6px;padding:11px 8px;min-height:44px;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:9px;font-weight:650;color:var(--muted);font-size:14px}
+.bank-entry-toggle button[aria-pressed="true"][data-kind="in"]{color:var(--success);background:var(--success-soft);border-color:var(--success)}
+.bank-entry-toggle button[aria-pressed="true"][data-kind="out"]{color:var(--danger);background:var(--danger-soft);border-color:var(--danger)}
+.bank-entry-save{min-height:44px}
+.bank-record-heading{display:none}
+.bank-record{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start;font-size:13px}
+.bank-record-date,.bank-record>div:nth-child(2),.bank-record-actions{grid-column:1/-1}
+.bank-record-date,.bank-record-money{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.bank-record-money strong{font-size:13px}
+.bank-direction{display:inline-flex;align-items:center;gap:3px;font-weight:650}
+.bank-record-actions{border-top:1px solid var(--line);padding-top:8px}
+@media(min-width:640px){.bank-account-top{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bank-entry-save{justify-self:start;min-width:180px}}
+@media(min-width:1024px){.bank-record-heading,.bank-record{display:grid;grid-template-columns:110px minmax(130px,1.55fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:start}.bank-record-heading{padding:0 12px;color:var(--muted);font-size:12px;font-weight:600}.bank-record-date,.bank-record>div:nth-child(2){grid-column:auto}.bank-mobile-label{display:none}}
+@media(max-width:355px){.bank-total-grid{grid-template-columns:1fr 1fr}.bank-total-grid>div:first-child{grid-column:1/-1}}

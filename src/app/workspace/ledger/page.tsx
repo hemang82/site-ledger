@@ -1,48 +1,71 @@
 import Link from "next/link";
 import {randomUUID} from "node:crypto";
 import {redirect} from "next/navigation";
+import {Landmark,ArrowDownLeft,ArrowUpRight,History} from "lucide-react";
 import {requireTenant,hasPermission} from "@/modules/auth/session";
 import {getMessages} from "@/lib/i18n";
 import {indiaToday,pageNumber} from "@/modules/billing/read";
-import {canListLedger,canPostPayroll,canListPayroll,financeAnchor} from "@/modules/finance/access";
-import {accountOptions,financeSites,categoryOptions,ledgerFilters,ledgerRead} from "@/modules/finance/read";
-import {categoryName,categoryChoices} from "@/modules/finance/labels";
-import {entryKinds} from "@/modules/finance/policy";
-import {EntryForm,VoidEntryForm} from "@/components/finance-forms";
+import {canListLedger,canPostPayroll,canListPayroll} from "@/modules/finance/access";
+import {accountOptions,bankStatementFilters,ledgerRead} from "@/modules/finance/read";
+import {bankDirection} from "@/modules/finance/policy";
+import {BankAccountPicker,BankEntryForm} from "@/components/bank-entry-form";
+import {VoidEntryForm} from "@/components/finance-forms";
 import {Pagination} from "@/components/billing-records";
 import {exactMoney} from "@/modules/attendance/policy";
+
 export default async function Ledger({searchParams}:{searchParams:Promise<Record<string,unknown>>}){
  const [ctx,t,params]=await Promise.all([requireTenant(),getMessages(),searchParams]);
  if(!canListLedger(ctx))redirect("/no-access");
- const [accounts,sites,categories]=await Promise.all([accountOptions(ctx),financeSites(ctx),categoryOptions(ctx)]);
- const filters=ledgerFilters(params,accounts,sites,categories),page=pageNumber(params.page),size=25,today=indiaToday(),organizationId=String(ctx.organization._id);
- const data=await ledgerRead(ctx,filters,accounts,categories,page,size),allowGlobal=hasPermission(ctx,"ledger.post"),canPost=hasPermission(ctx,"ledger.post",financeAnchor(ctx));
- const writeSites=sites.filter(s=>hasPermission(ctx,"ledger.post",s.id)),writeAccounts=accounts.filter(a=>hasPermission(ctx,"ledger.post",a.siteId||undefined));
+ const accounts=await accountOptions(ctx);
+ if(typeof params.account==="string"&&params.account&&!accounts.some(a=>a.id===params.account))redirect("/no-access");
+ const choices=accounts.map(({id,name,active,balance,openingDate})=>({id,name,active,balance,openingDate}));
+ const filters=bankStatementFilters(params,accounts),selected=accounts.find(a=>a.id===filters.account),page=pageNumber(params.page),size=25,today=indiaToday(),organizationId=String(ctx.organization._id);
+ const canPost=hasPermission(ctx,"ledger.post"),canReverse=hasPermission(ctx,"ledger.reverse");
+ const data=selected?await ledgerRead(ctx,filters,accounts,[],page,size):{rows:[],total:0,cashIn:"0",cashOut:"0"};
+ const query={account:filters.account,from:filters.from,to:filters.to,q:filters.q};
  const accountName=(id:string)=>accounts.find(a=>a.id===id)?.name??"—";
- const categoryList=[...categoryChoices(t,categories,"in"),...categoryChoices(t,categories,"out"),...categories.filter(c=>!c.active).map(c=>({id:c.id,name:c.name+" ("+t.inactive+")"}))];
- const selected=accounts.find(a=>a.id===filters.account);
- return <div className="grid gap-5"><div className="page-heading"><div><h1>{t.finance_ledger}</h1><p className="muted">{t.finance_ledger_desc}</p></div><div className="flex flex-wrap gap-2"><Link href="/workspace/accounts" className="button secondary">{t.finance_accounts}</Link>{allowGlobal&&<Link href="/workspace/financial-categories" className="button secondary">{t.finance_categories}</Link>}</div></div>
- <div className="grid gap-3 sm:grid-cols-3">{[{label:t.finance_in,value:data.cashIn,tone:"success"},{label:t.finance_out,value:data.cashOut,tone:"danger"},{label:t.finance_net,value:String(BigInt(data.cashIn)-BigInt(data.cashOut)),tone:"info"}].map(m=><div className="panel hajari-metric" key={m.label}><span className="muted text-sm">{m.label}</span><strong className="tabular-nums break-all" data-tone={m.tone}>{exactMoney(m.value)}</strong></div>)}</div>
- {selected&&<div className="panel"><p className="muted">{selected.name} · {t.finance_balance}</p><strong className="text-2xl tabular-nums">{exactMoney(selected.balance)}</strong></div>}
- <p className="muted text-sm">{t.finance_transfer_note}{!hasPermission(ctx,"ledger.view")?" "+t.finance_scope_note:""}</p>
- {canPost&&<section className="panel">{writeAccounts.some(a=>a.active)?<details className="master-details"><summary className="cursor-pointer font-semibold text-brand">{t.finance_add_entry}</summary><div className="mt-4"><EntryForm t={t} organizationId={organizationId} today={today} accounts={writeAccounts} sites={writeSites.filter(s=>!s.archived)} categories={categories} creationKey={randomUUID()} defaultAccount={filters.account} defaultSite={selected?.siteId||undefined} allowGlobal={allowGlobal}/></div></details>:<Link href="/workspace/accounts" className="text-brand">{t.finance_no_accounts}</Link>}</section>}
- <section className="panel grid gap-3"><form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 items-end" action="/workspace/ledger">
- <label>{t.finance_search}<input name="q" defaultValue={filters.q} maxLength={120}/></label>
- <label>{t.finance_account}<select name="account" defaultValue={filters.account}><option value="">{t.finance_all}</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
- <label>{t.finance_site}<select name="site" defaultValue={filters.site}><option value="">{t.finance_all}</option>{hasPermission(ctx,"ledger.view")&&<option value="company">{t.finance_company_wide}</option>}{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
- <label>{t.status_label}<select name="status" defaultValue={filters.status}><option value="posted">{t.finance_status_posted}</option><option value="void">{t.finance_status_void}</option><option value="all">{t.finance_all}</option></select></label>
- <label>{t.finance_payment_type}<select name="kind" defaultValue={filters.kind}><option value="">{t.finance_all}</option>{entryKinds.map(k=><option value={k} key={k}>{t[`finance_${k}`]}</option>)}</select></label>
- <label>{t.finance_category}<select name="category" defaultValue={filters.category}><option value="">{t.finance_all}</option>{categoryList.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
- <label>{t.finance_source}<select name="source" defaultValue={filters.source}><option value="">{t.finance_all}</option><option value="manual">{t.finance_manual}</option><option value="worker">{t.finance_linked}</option></select></label>
- <label>{t.finance_from_date}<input type="date" name="from" max={today} defaultValue={filters.from}/></label>
- <label>{t.finance_to_date}<input type="date" name="to" max={today} defaultValue={filters.to}/></label>
- <div className="flex flex-wrap gap-2"><button className="button">{t.search}</button><Link className="button secondary" href="/workspace/ledger">{t.finance_clear}</Link></div></form></section>
- <section className="panel grid gap-3"><div className="flex flex-wrap justify-between gap-2 items-center"><h2>{t.finance_ledger} · {data.total}</h2>{hasPermission(ctx,"reports.view",financeAnchor(ctx))&&hasPermission(ctx,"reports.export",financeAnchor(ctx))&&<a className="button secondary" href={"/api/finance/export?"+new URLSearchParams(filters)}>{t.finance_export}</a>}</div>{!data.rows.length&&<p className="muted">{t.finance_no_entries}</p>}
- {data.rows.map(e=>{const scope=e.siteId||undefined,linked=e.source==="worker",edit=e.status==="posted"&&hasPermission(ctx,"ledger.post",scope)&&(!linked||canPostPayroll(ctx)),cancel=e.status==="posted"&&hasPermission(ctx,"ledger.reverse",scope)&&(!linked||canListPayroll(ctx)&&hasPermission(ctx,"payroll.post"));return <article key={e.id} className="master-record">
- <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="flex flex-wrap items-center gap-2"><strong className="text-lg tabular-nums" data-tone={e.kind==="in"?"success":e.kind==="out"?"danger":"info"}>{exactMoney(e.amountPaise)}</strong><span className="state-chip" data-tone={e.status==="void"?"warning":"success"}>{e.status==="void"?t.finance_status_void:t.finance_status_posted}</span></div><p className="muted text-sm">{t[`finance_${e.kind}`]} · {e.date} · {linked?t.finance_linked:t.finance_manual}</p></div>{e.runningBalance!==undefined&&<div><p className="muted text-sm">{t.finance_running}</p><strong>{exactMoney(e.runningBalance)}</strong></div>}</div>
- <p className="text-sm break-words"><strong>{accountName(e.accountId)}{e.toAccountId?" → "+accountName(e.toAccountId):""}</strong> · {sites.find(s=>s.id===e.siteId)?.name??t.finance_company_wide}{e.category?" · "+categoryName(t,categories,e.category):""}</p>
- {e.party&&<p className="text-sm break-words">{e.party}{e.paymentType?" · "+t[`finance_${e.paymentType}`]:""}{e.workerId&&<Link className="text-brand ml-2" href={"/workspace/payroll?worker="+e.workerId}>{t.finance_payroll}</Link>}</p>}
- {(e.reference||e.note||e.voidReason)&&<p className="muted text-sm break-words whitespace-pre-wrap">{[e.reference,e.note,e.voidReason].filter(Boolean).join(" · ")}</p>}
- {(edit||cancel)&&<details className="master-details"><summary className="cursor-pointer font-semibold text-brand">{t.manage_record}</summary><div className="grid gap-4 mt-3">{edit&&<EntryForm key={e.revision} t={t} organizationId={organizationId} today={today} accounts={writeAccounts} sites={writeSites} categories={categories} entry={e} creationKey={e.creationKey} allowGlobal={allowGlobal}/>} {cancel&&<VoidEntryForm key={"void"+e.revision} t={t} organizationId={organizationId} entry={e}/>}</div></details>}</article>;})}
- <Pagination t={t} base="/workspace/ledger" page={page} size={size} total={data.total} filters={filters}/></section></div>;
+ return <div className="grid gap-5">
+  <div className="page-heading"><div><h1>{t.finance_ledger}</h1><p className="muted">{t.finance_bank_desc}</p></div><Link href="/workspace/accounts" className="button secondary"><Landmark size={18}/>{t.finance_accounts}</Link></div>
+  {!selected?<section className="panel grid gap-3"><p>{t.finance_no_accounts}</p><Link href="/workspace/accounts" className="button justify-self-start">{t.finance_add_account}</Link></section>:<>
+   <section className="panel bank-overview">
+    <div className="bank-account-top"><BankAccountPicker key={selected.id} t={t} accounts={choices} selected={selected.id}/><div className="bank-current-balance"><span>{t.finance_balance}</span><strong>{exactMoney(selected.balance)}</strong></div></div>
+    <div className="bank-total-grid">
+     <div><span className="muted text-xs">{t.finance_bank_opening}</span><strong>{exactMoney(selected.openingBalancePaise)}</strong></div>
+     <div><span className="muted text-xs">{t.finance_bank_total_in}</span><strong className="bank-positive">{exactMoney(selected.credit)}</strong></div>
+     <div><span className="muted text-xs">{t.finance_bank_total_out}</span><strong className="bank-negative">{exactMoney(selected.debit)}</strong></div>
+    </div>
+   </section>
+   {canPost&&selected.active&&<section className="panel grid gap-3"><h2>{t.finance_add_entry}</h2><BankEntryForm key={selected.id} t={t} organizationId={organizationId} today={today} accounts={choices} selected={selected.id} creationKey={randomUUID()}/></section>}
+   {!selected.active&&<p className="panel muted text-sm">{t.finance_bank_inactive}</p>}
+   <section className="panel grid gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="flex gap-2 items-center"><History size={19}/>{t.finance_bank_history} · {data.total}</h2>{hasPermission(ctx,"reports.view")&&hasPermission(ctx,"reports.export")&&<a className="button secondary" href={"/api/finance/export?"+new URLSearchParams(query)}>{t.finance_export}</a>}</div>
+    <form action="/workspace/ledger" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.5fr_auto] items-end">
+     <input type="hidden" name="account" value={selected.id}/>
+     <label>{t.finance_from_date}<input type="date" name="from" max={today} defaultValue={filters.from}/></label><label>{t.finance_to_date}<input type="date" name="to" max={today} defaultValue={filters.to}/></label>
+     <label>{t.search}<input name="q" maxLength={120} defaultValue={filters.q} placeholder={t.finance_bank_search}/></label>
+     <div className="flex gap-2 flex-wrap"><button className="button secondary">{t.search}</button>{(filters.from||filters.to||filters.q)&&<Link className="button secondary" href={"/workspace/ledger?account="+selected.id}>{t.finance_clear}</Link>}</div>
+    </form>
+    {(filters.from||filters.to||filters.q)&&<div className="flex gap-4 flex-wrap text-sm muted"><span>{t.finance_bank_filtered_in}: <strong className="bank-positive">{exactMoney(data.cashIn)}</strong></span><span>{t.finance_bank_filtered_out}: <strong className="bank-negative">{exactMoney(data.cashOut)}</strong></span></div>}
+    {!data.rows.length&&<p className="muted">{t.finance_no_entries}</p>}
+    {!!data.rows.length&&<div className="bank-record-heading" aria-hidden="true"><span>{t.finance_date}</span><span>{t.finance_bank_details}</span><span>{t.finance_in}</span><span>{t.finance_out}</span><span>{t.finance_running}</span></div>}
+    {data.rows.map(e=>{
+     const direction=bankDirection(e,selected.id),linked=e.source==="worker",cancel=canReverse&&e.status==="posted"&&(!linked||canListPayroll(ctx)&&hasPermission(ctx,"payroll.post")),edit=canPost&&e.status==="posted"&&e.kind!=="transfer"&&(!linked||canPostPayroll(ctx));
+     return <article key={e.id} className="bank-record">
+      <div className="bank-record-date"><span className="muted text-xs bank-mobile-label">{t.finance_date}</span><span className="tabular-nums">{e.date}</span></div>
+      <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className={"bank-direction "+(direction==="in"?"bank-positive":"bank-negative")}>{direction==="in"?<ArrowDownLeft size={15}/>:<ArrowUpRight size={15}/>} {direction==="in"?t.finance_in:t.finance_out}</span>{e.status==="void"&&<span className="state-chip" data-tone="warning">{t.finance_status_void}</span>}{linked&&<span className="state-chip">{t.finance_linked}</span>}</div>
+       {e.kind==="transfer"&&<p className="muted text-xs break-words">{t.finance_transfer} · {accountName(e.accountId)} → {accountName(e.toAccountId)}</p>}
+       {(e.party||e.note||e.reference||e.voidReason)&&<p className="text-sm break-words whitespace-pre-wrap">{[e.party,e.note,e.reference,e.voidReason].filter(Boolean).join(" · ")}</p>}
+      </div>
+      {(["in","out"] as const).map(k=><div key={k} className={"bank-record-money "+(k==="in"?"bank-positive":"bank-negative")}><span className="muted text-xs bank-mobile-label">{k==="in"?t.finance_in:t.finance_out}</span><strong className={e.status==="void"?"line-through muted":""}>{direction===k?exactMoney(e.amountPaise):"—"}</strong></div>)}
+      <div className="bank-record-money"><span className="muted text-xs bank-mobile-label">{t.finance_running}</span><strong>{e.runningBalance===undefined?"—":exactMoney(e.runningBalance)}</strong></div>
+      {(edit||cancel)&&<details className="master-details bank-record-actions"><summary className="cursor-pointer font-semibold text-brand">{t.manage_record}</summary><div className="mt-3 grid gap-4">
+       {edit&&e.kind!=="transfer"&&<BankEntryForm key={e.revision} t={t} organizationId={organizationId} today={today} selected={selected.id} accounts={choices} creationKey={e.creationKey} entry={{id:e.id,revision:e.revision,creationKey:e.creationKey,kind:e.kind,accountId:e.accountId,amountPaise:e.amountPaise,date:e.date,note:e.note,source:e.source}}/>}
+       {cancel&&<VoidEntryForm key={"void"+e.revision} t={t} organizationId={organizationId} entry={{id:e.id,revision:e.revision}}/>}
+      </div></details>}
+     </article>;
+    })}
+    <Pagination t={t} base="/workspace/ledger" page={page} size={size} total={data.total} filters={query}/>
+   </section>
+  </>}
+ </div>;
 }

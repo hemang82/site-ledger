@@ -6,7 +6,7 @@ import {Site} from "../masters/models";
 import {Attendance} from "../attendance/models";
 import {hasPermission} from "../auth/session";
 import type {TenantContext} from "../masters/access";
-import {financeSiteScope,canListLedger,canListPayroll,financeAnchor} from "./access";
+import {financeCompanyScope,canListLedger,canListPayroll} from "./access";
 import {oid,accountFlows,accountMatch,runningStages} from "./balances";
 import {safeSearch,searchPattern,dateOnlySchema} from "../masters/policy";
 import {indiaToday} from "../billing/read";
@@ -15,12 +15,12 @@ export type AccountOption={id:string;name:string;type:AccountType;siteId:string;
 export type CategoryOption={id:string;name:string;kind:"in"|"out";active:boolean;revision:number};
 export type SiteOption={id:string;name:string;archived:boolean};
 export async function financeSites(ctx:TenantContext){
- if(!hasPermission(ctx,"accounts.view",financeAnchor(ctx)))return [];
+ if(!hasPermission(ctx,"accounts.view"))return [];
  const docs=await Site.find({organizationId:ctx.organization._id,...(ctx.owner||ctx.membership.siteAccess==="all"?{}:{_id:{$in:ctx.membership.assignedSiteIds}})}).select("name archived").sort({name:1}).lean();
  return docs.map(s=>({id:String(s._id),name:s.name,archived:s.archived}));
 }
 export async function accountOptions(ctx:TenantContext):Promise<AccountOption[]>{
- const docs=await FinanceAccount.find(financeSiteScope(ctx,"accounts.view")).sort({active:-1,name:1,_id:1}).lean();
+ const docs=await FinanceAccount.find(financeCompanyScope(ctx,"accounts.view")).sort({active:-1,name:1,_id:1}).lean();
  const flows=await accountFlows(ctx.organization._id,docs.map(a=>a._id));
  return docs.map(a=>{const f=flows.get(String(a._id))??{credit:BigInt(0),debit:BigInt(0)};return {id:String(a._id),name:a.name,type:a.type,siteId:String(a.siteId??""),active:a.active,balance:String(BigInt(a.openingBalancePaise)+f.credit-f.debit),credit:String(f.credit),debit:String(f.debit),openingBalancePaise:a.openingBalancePaise,openingDate:a.openingDate,last4:a.last4,ifsc:a.ifsc,revision:a.revision};});
 }
@@ -44,11 +44,14 @@ export function ledgerFilters(raw:Record<string,unknown>,accounts:AccountOption[
  const from=date("from"),to=date("to");
  return {account:accounts.some(a=>a.id===account)?account:"",site:site==="company"||sites.some(s=>s.id===site)?site:"",kind:["in","out","transfer"].includes(kind)?kind:"",category:/^[a-z_]+$/.test(category)||categories.some(c=>c.id===category)?category:"",source:["manual","worker"].includes(source)?source:"",status:status==="void"||status==="all"?status:"posted",from,to:to&&from&&to<from?from:to,q:safeSearch(raw.q)};
 }
+export function bankStatementFilters(raw:Record<string,unknown>,accounts:AccountOption[]):LedgerFilters{
+ const f=ledgerFilters({account:raw.account,from:raw.from,to:raw.to,q:raw.q,status:"all"},accounts,[],[]);
+ return {...f,account:f.account||accounts.find(a=>a.active)?.id||accounts[0]?.id||""};
+}
 export async function ledgerRead(ctx:TenantContext,f:LedgerFilters,accounts:AccountOption[],categories:CategoryOption[],page:number,size:number){
  if(!canListLedger(ctx))return {rows:[],total:0,cashIn:"0",cashOut:"0"};
- const org=ctx.organization._id,account=accounts.find(a=>a.id===f.account),ids=accounts.map(a=>oid(a.id)),all=ctx.owner||ctx.membership.siteAccess==="all";
+ const org=ctx.organization._id,account=accounts.find(a=>a.id===f.account);
  const match:Record<string,unknown>[]=[];
- if(!all)match.push({siteId:{$in:ctx.membership.assignedSiteIds},accountId:{$in:ids},$or:[{toAccountId:null},{toAccountId:{$in:ids}}]});
  if(f.site)match.push({siteId:f.site==="company"?null:oid(f.site)});
  if(f.kind)match.push({kind:f.kind});
  if(f.category)match.push(/^[a-f0-9]{24}$/.test(f.category)?{customCategoryId:oid(f.category)}:{categoryCode:f.category});
@@ -60,8 +63,10 @@ export async function ledgerRead(ctx:TenantContext,f:LedgerFilters,accounts:Acco
   const cats=categories.filter(c=>c.name.toLowerCase().includes(f.q.toLowerCase())).map(c=>oid(c.id));
   match.push({$or:[{party:regex},{reference:regex},{note:regex},{categoryCode:regex},{accountId:{$in:names}},{toAccountId:{$in:names}},{customCategoryId:{$in:cats}}]});
  }
+ const creditKind=account?{$or:[{$eq:["$kind","in"]},{$and:[{$eq:["$kind","transfer"]},{$eq:["$toAccountId",oid(account.id)]}]}]}:{$eq:["$kind","in"]};
+ const debitKind=account?{$or:[{$eq:["$kind","out"]},{$and:[{$eq:["$kind","transfer"]},{$eq:["$accountId",oid(account.id)]}]}]}:{$eq:["$kind","out"]};
  const pipeline:PipelineStage[]=[{$match:account?accountMatch(org,oid(account.id)):{organizationId:org}},...(account?runningStages(oid(account.id)):[]),...(match.length?[{$match:{$and:match}}]:[]),
-  {$facet:{rows:[{$sort:{date:-1,createdAt:-1,_id:-1}},{$skip:(page-1)*size},{$limit:size}],total:[{$count:"count"}],sum:[{$match:{status:"posted"}},{$group:{_id:null,cashIn:{$sum:{$cond:[{$eq:["$kind","in"]},{$toDecimal:{$toLong:"$amountPaise"}},{$toDecimal:0}]}},cashOut:{$sum:{$cond:[{$eq:["$kind","out"]},{$toDecimal:{$toLong:"$amountPaise"}},{$toDecimal:0}]}}}}]}}
+  {$facet:{rows:[{$sort:{date:-1,createdAt:-1,_id:-1}},{$skip:(page-1)*size},{$limit:size}],total:[{$count:"count"}],sum:[{$match:{status:"posted"}},{$group:{_id:null,cashIn:{$sum:{$cond:[creditKind,{$toDecimal:{$toLong:"$amountPaise"}},{$toDecimal:0}]}},cashOut:{$sum:{$cond:[debitKind,{$toDecimal:{$toLong:"$amountPaise"}},{$toDecimal:0}]}}}}]}}
  ];
  const [r]=await LedgerEntry.aggregate<{rows:LeanEntry[];total:{count:number}[];sum:{cashIn:Types.Decimal128;cashOut:Types.Decimal128}[]}>(pipeline).allowDiskUse(true);
  const rows=r?.rows??[];

@@ -20,7 +20,7 @@ export default async function AttendancePage({searchParams}:{searchParams:Promis
  const data=await dailyAttendance(ctx,date,site,page,maxBatch);
  const showUpad=canListPayroll(ctx),canUpad=canPostPayroll(ctx);
  const [upadTotals,accounts]=await Promise.all([showUpad?dailyUpadTotals(ctx,date,data.rows.map(r=>r.workerId)):new Map<string,string>(),canUpad?accountOptions(ctx):[]]);
- const upadAccounts=accounts.filter(a=>a.active&&a.openingDate<=date&&hasPermission(ctx,"ledger.post",a.siteId||undefined)).map(({id,name,siteId,balance,type})=>({id,name,siteId,balance,type}));
+ const upadAccounts=accounts.filter(a=>a.active&&a.openingDate<=date).map(({id,name,balance,type})=>({id,name,balance,type}));
  const link=(d:string)=>"/workspace/attendance?"+new URLSearchParams({date:d,site});
  const canBulk=hasPermission(ctx,"attendance.create",attendanceAnchor(ctx,site));
  const rows=data.rows.map(r=>{

@@ -19,11 +19,11 @@ type EntryDoc=InstanceType<typeof LedgerEntry>;
 async function checkAccount(auth:FinanceActor,org:string,id:string,permission:"ledger.post"|"ledger.reverse",session:ClientSession){
  const account=await FinanceAccount.findOne({_id:id,organizationId:org}).session(session);
  if(!account)throw new MasterError("finance_account_unavailable");
- if(!actorFinance(auth,permission,siteOf(account.siteId)))throw new MasterError("no_access");
+ if(!actorFinance(auth,permission))throw new MasterError("no_access");
  return account;
 }
 export async function checkOld(auth:FinanceActor,entry:EntryDoc,permission:"ledger.post"|"ledger.reverse",session:ClientSession){
- if(!actorFinance(auth,permission,siteOf(entry.siteId)))throw new MasterError("no_access");
+ if(!actorFinance(auth,permission))throw new MasterError("no_access");
  await checkAccount(auth,String(entry.organizationId),String(entry.accountId),permission,session);
  if(entry.toAccountId)await checkAccount(auth,String(entry.organizationId),String(entry.toAccountId),permission,session);
  if(entry.source==="worker"&&(!actorPermission(auth,"payroll.view")||!actorPermission(auth,"payroll.post")))throw new MasterError("no_access");
@@ -35,23 +35,20 @@ export function auditShape(e:EntryDoc){return {kind:e.kind,revision:e.revision,d
 export async function writeFinancialEntry(ctx:TenantContext,auth:FinanceActor,p:FinancialEntryInput,session:ClientSession){
   if(String(ctx.organization._id)!==p.organizationId||String(auth.org._id)!==p.organizationId)throw new MasterError("no_access");
   const site=siteOf(p.siteId);
-  if(!actorFinance(auth,"ledger.post",site))throw new MasterError("no_access");
+  if(!actorFinance(auth,"ledger.post"))throw new MasterError("no_access");
   await enforceFinanceFeature(p.organizationId,session,p.source==="worker");
   const old=p.recordId?await LedgerEntry.findOne({_id:p.recordId,organizationId:p.organizationId,status:"posted",revision:p.revision}).session(session):null;
   if(p.recordId&&!old||!p.recordId&&p.revision!==0)throw new MasterError("finance_conflict");
   if(old){await checkOld(auth,old,"ledger.post",session);if(old.creationKey!==p.creationKey||old.source!==p.source)throw new MasterError("finance_conflict");}
   else if(await LedgerEntry.exists({organizationId:p.organizationId,creationKey:p.creationKey}).session(session))throw new MasterError("finance_already_saved");
+  // Manual entries have no new site relationship. Preserve old metadata on historical corrections.
+  if(p.source==="manual"&&(!old&&(p.siteId||p.kind==="transfer")||old&&(String(old.siteId??"")!==p.siteId||(old.kind==="transfer")!==(p.kind==="transfer"))))throw new MasterError("finance_bank_only");
   await validateSite(p.organizationId,site,session);
   const from=await checkAccount(auth,p.organizationId,p.accountId,"ledger.post",session),to=p.toAccountId?await checkAccount(auth,p.organizationId,p.toAccountId,"ledger.post",session):null;
   // Inactive accounts are only available when retaining an original leg on a correction.
   if(!from.active&&String(old?.accountId??"")!==p.accountId||to&&!to.active&&String(old?.toAccountId??"")!==p.toAccountId)throw new MasterError("finance_account_unavailable");
   if(p.date<from.openingDate||to&&p.date<to.openingDate)throw new MasterError("finance_before_opening");
-  const fromSite=siteOf(from.siteId),toSite=siteOf(to?.siteId);
-  if(p.kind!=="transfer"&&fromSite&&site!==fromSite)throw new MasterError("finance_account_site");
-  if(p.kind==="transfer"){
-   if(fromSite!==toSite){if(site||!actorFinance(auth,"ledger.post"))throw new MasterError("finance_transfer_scope");}
-   else if(fromSite&&site!==fromSite)throw new MasterError("finance_account_site");
-  }
+  // Legacy account siteId is audit metadata only; every account is company-wide for payments.
   let customCategoryId:string|null=null,categoryCode=p.category;
   if(p.category&&/^[a-f0-9]{24}$/.test(p.category)){
    if(p.kind==="transfer")throw new MasterError("finance_invalid");

@@ -22,7 +22,7 @@ const openingAmount=z.string().trim().regex(/^-?\d{1,12}(?:\.\d{1,2})?$/).transf
  return (Number(whole)*100+Number(fraction.padEnd(2,"0")))*(v.startsWith("-")?-1:1);
 }).pipe(z.number().int().min(allowNegativeBalance?-maxPaise:0).max(maxPaise)).transform(v=>v===0?0:v);
 const identity={organizationId:id,recordId:optionalId,revision:revisionInput};
-export const accountInput=z.object({...identity,name:nameSchema(120),type:z.enum(accountTypes),last4:z.string().trim().regex(/^(?:\d{4})?$/),ifsc:z.union([z.literal(""),ifscSchema]),openingBalance:openingAmount,openingDate:dateOnlySchema,siteId:optionalId}).refine(v=>v.type==="bank"||(!v.last4&&!v.ifsc),"Bank fields only for bank account");
+export const accountInput=z.object({...identity,name:nameSchema(120),type:z.enum(accountTypes),last4:z.string().trim().regex(/^(?:\d{4})?$/),ifsc:z.union([z.literal(""),ifscSchema]),openingBalance:openingAmount,openingDate:dateOnlySchema,siteId:z.literal("").default("")}).refine(v=>v.type==="bank"||(!v.last4&&!v.ifsc),"Bank fields only for bank account");
 export const activeInput=z.object({organizationId:id,recordId:id,revision:revisionInput,active:z.enum(["true","false"]).transform(v=>v==="true")});
 export const categoryInput=z.object({...identity,name:nameSchema(80),kind:z.enum(["in","out"])});
 export const entryInput=z.object({...identity,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),source:z.enum(["manual","worker"]),kind:z.enum(entryKinds),date:dateOnlySchema,amount:paiseSchema,
@@ -42,6 +42,12 @@ export const entryInput=z.object({...identity,creationKey:z.uuidv4().transform(v
   if(v.kind!=="out"||v.category!=="labor"||!v.workerId||!v.siteId||!v.paymentType||!v.mode||v.party)invalid("workerId");
  }else if(v.workerId||v.paymentType||v.mode)invalid("workerId");
 });
+// The simplified bank statement accepts only a manual credit/debit (or a safe correction).
+export const bankEntryInput=z.object({...identity,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),kind:z.enum(["in","out"]),date:dateOnlySchema,amount:paiseSchema,accountId:id,note:cleanText(500).default("")});
+export function bankDirection(entry:{kind:EntryKind;accountId:string;toAccountId:string},accountId:string):"in"|"out"|null{
+ if(entry.kind==="transfer")return entry.toAccountId===accountId?"in":entry.accountId===accountId?"out":null;
+ return entry.accountId===accountId?entry.kind:null;
+}
 export type FinancialEntryInput=z.infer<typeof entryInput>;
 export function accountPaymentMode(type:AccountType):PaymentMode{return type==="bank"?"bank_transfer":type;}
 export const voidInput=z.object({organizationId:id,recordId:id,revision:revisionInput,reason:cleanText(300,3)});

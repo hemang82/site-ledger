@@ -6,45 +6,42 @@ import {authorizeMaster,MasterError} from "../masters/access";
 import {nameKey} from "../masters/policy";
 import {indiaToday} from "../billing/read";
 import {FinanceAccount,FinanceCategory,LedgerEntry,LedgerPosting,WorkerPayment} from "./models";
-import {accountInput,activeInput,categoryInput,entryInput,voidInput} from "./policy";
-import {actorPermission,enforceFinanceFeature} from "./access";
+import {accountInput,activeInput,categoryInput,entryInput,bankEntryInput,voidInput} from "./policy";
+import {enforceFinanceFeature} from "./access";
 import {assertAccountBalances} from "./balances";
-import {siteOf,audit,validateSite,checkOld,entryLegs,auditShape,writeFinancialEntry} from "./entry-write";
+import {audit,checkOld,entryLegs,auditShape,writeFinancialEntry} from "./entry-write";
 
 function refresh(){for(const path of ["/workspace","/workspace/accounts","/workspace/ledger","/workspace/payroll","/workspace/financial-categories","/workspace/workers","/workspace/attendance"])revalidatePath(path);}
 function errorCode(e:unknown){if(e instanceof MasterError)return e.message;if(typeof e==="object"&&e!==null&&"code" in e&&e.code===11000)return "finance_duplicate";return "finance_error";}
 export async function saveAccount(_:string,form:FormData):Promise<string>{
  const ctx=await requireTenant(),parsed=accountInput.safeParse(Object.fromEntries(form));
  if(!parsed.success)return "finance_invalid";
- const p=parsed.data,site=siteOf(p.siteId);
- if(String(ctx.organization._id)!==p.organizationId||!hasPermission(ctx,"accounts.manage",site)||!hasPermission(ctx,"accounts.view",site))return "no_access";
+ const p=parsed.data;
+ if(String(ctx.organization._id)!==p.organizationId||!hasPermission(ctx,"accounts.manage")||!hasPermission(ctx,"accounts.view"))return "no_access";
  if(p.openingDate>indiaToday())return "finance_invalid_date";
  try{
   const db=await connectDB();await db.connection.transaction(async session=>{
-   const auth=await authorizeMaster(ctx,session,"accounts.manage",site,"accounts.view");
+   await authorizeMaster(ctx,session,"accounts.manage",undefined,"accounts.view");
    await enforceFinanceFeature(p.organizationId,session);
-   await validateSite(p.organizationId,site,session);
    const existing=p.recordId?await FinanceAccount.findOne({_id:p.recordId,organizationId:p.organizationId,revision:p.revision}).session(session):null;
    if(p.recordId&&!existing||!p.recordId&&p.revision!==0)throw new MasterError("finance_conflict");
    if(existing){
-    const old=siteOf(existing.siteId);
-    if(!actorPermission(auth,"accounts.manage",old)||!actorPermission(auth,"accounts.view",old))throw new MasterError("no_access");
-    if((existing.openingBalancePaise!==p.openingBalance||existing.openingDate!==p.openingDate||old!==site||existing.type!==p.type)&&await LedgerPosting.exists({organizationId:p.organizationId,accountId:existing._id}).session(session))throw new MasterError("finance_opening_locked");
+    if((existing.openingBalancePaise!==p.openingBalance||existing.openingDate!==p.openingDate||existing.type!==p.type)&&await LedgerPosting.exists({organizationId:p.organizationId,accountId:existing._id}).session(session))throw new MasterError("finance_opening_locked");
    }
-   const values={name:p.name,nameKey:nameKey(p.name),type:p.type,last4:p.last4,ifsc:p.ifsc,openingBalancePaise:p.openingBalance,openingDate:p.openingDate,siteId:p.siteId||null,updatedBy:ctx.user._id,revision:p.revision+1};
+   const values={name:p.name,nameKey:nameKey(p.name),type:p.type,last4:p.last4,ifsc:p.ifsc,openingBalancePaise:p.openingBalance,openingDate:p.openingDate,siteId:existing?.siteId??null,updatedBy:ctx.user._id,revision:p.revision+1};
    const account=existing??new FinanceAccount({...values,organizationId:p.organizationId,createdBy:ctx.user._id});
    account.set(values);await account.save({session});
-   await audit(ctx,session,existing?"finance.account.update":"finance.account.create",account._id,{revision:account.revision,siteId:p.siteId||null});
+   await audit(ctx,session,existing?"finance.account.update":"finance.account.create",account._id,{revision:account.revision,siteId:existing?.siteId??null});
   });
  }catch(e){return errorCode(e);}refresh();return "finance_account_saved";
 }
 export async function setAccountActive(_:string,form:FormData):Promise<string>{
  const ctx=await requireTenant(),parsed=activeInput.safeParse(Object.fromEntries(form));if(!parsed.success)return "finance_invalid";const p=parsed.data;
- if(String(ctx.organization._id)!==p.organizationId)return "no_access";
+ if(String(ctx.organization._id)!==p.organizationId||!hasPermission(ctx,"accounts.manage")||!hasPermission(ctx,"accounts.view"))return "no_access";
  try{const db=await connectDB();await db.connection.transaction(async session=>{
   const existing=await FinanceAccount.findOne({_id:p.recordId,organizationId:p.organizationId,revision:p.revision,active:!p.active}).session(session);
   if(!existing)throw new MasterError("finance_conflict");
-  await authorizeMaster(ctx,session,"accounts.manage",siteOf(existing.siteId),"accounts.view");
+  await authorizeMaster(ctx,session,"accounts.manage",undefined,"accounts.view");
   if(p.active)await enforceFinanceFeature(p.organizationId,session);
   existing.active=p.active;existing.revision++;existing.updatedBy=ctx.user._id;await existing.save({session});
   await audit(ctx,session,"finance.account."+ (p.active?"activate":"deactivate"),existing._id,{revision:existing.revision});
@@ -73,21 +70,40 @@ export async function setCategoryActive(_:string,form:FormData):Promise<string>{
  });}catch(e){return errorCode(e);}refresh();return "finance_category_saved";
 }
 export async function saveFinancialEntry(_:string,form:FormData):Promise<string>{
- const ctx=await requireTenant(),parsed=entryInput.safeParse(Object.fromEntries(form));if(!parsed.success)return "finance_invalid";const p=parsed.data,site=siteOf(p.siteId);
- if(String(ctx.organization._id)!==p.organizationId||!hasPermission(ctx,"ledger.view",site)||!hasPermission(ctx,"ledger.post",site)||!hasPermission(ctx,"accounts.view",site))return "no_access";
+ const ctx=await requireTenant(),parsed=entryInput.safeParse(Object.fromEntries(form));if(!parsed.success)return "finance_invalid";const p=parsed.data;
+ if(String(ctx.organization._id)!==p.organizationId||!hasPermission(ctx,"ledger.view")||!hasPermission(ctx,"ledger.post")||!hasPermission(ctx,"accounts.view"))return "no_access";
  if(p.date>indiaToday())return "finance_invalid_date";
  try{const db=await connectDB();await db.connection.transaction(async session=>{
-  const auth=await authorizeMaster(ctx,session,"ledger.post",site,"ledger.view");
+  const auth=await authorizeMaster(ctx,session,"ledger.post",undefined,"ledger.view");
   await writeFinancialEntry(ctx,auth,p,session);
+ });}catch(e){const code=errorCode(e);if(code==="finance_already_saved")refresh();return code;}refresh();return "finance_entry_saved";
+}
+/** Simple bank statement action. All non-editable fields are resolved on the server, never trusted from the form. */
+export async function saveBankEntry(_:string,form:FormData):Promise<string>{
+ const ctx=await requireTenant(),parsed=bankEntryInput.safeParse(Object.fromEntries(form));
+ if(!parsed.success)return "finance_invalid";
+ if(form.get("siteId"))return "finance_bank_only";
+ const p=parsed.data;
+ if(String(ctx.organization._id)!==p.organizationId||!hasPermission(ctx,"ledger.post")||!hasPermission(ctx,"ledger.view")||!hasPermission(ctx,"accounts.view"))return "no_access";
+ if(p.date>indiaToday())return "finance_invalid_date";
+ try{const db=await connectDB();await db.connection.transaction(async session=>{
+  const auth=await authorizeMaster(ctx,session,"ledger.post",undefined,"ledger.view");
+  const old=p.recordId?await LedgerEntry.findOne({_id:p.recordId,organizationId:p.organizationId,revision:p.revision,status:"posted"}).session(session):null;
+  if(p.recordId&&!old||old?.kind==="transfer")throw new MasterError("finance_conflict");
+  if(old)await checkOld(auth,old,"ledger.post",session);
+  const pay=old?.source==="worker"?await WorkerPayment.findOne({_id:old.workerPaymentId,ledgerEntryId:old._id,organizationId:p.organizationId,revision:old.revision,status:"posted"}).session(session):null;
+  if(old?.source==="worker"&&(!pay||p.kind!=="out"))throw new MasterError("finance_conflict");
+  const category=old?.kind===p.kind?(old.categoryCode==="custom"?String(old.customCategoryId??""):old.categoryCode??""):(p.kind==="in"?"other_income":"other_expense");
+  await writeFinancialEntry(ctx,auth,{...p,source:old?.source??"manual",toAccountId:"",siteId:String(old?.siteId??""),category,party:old?.source==="worker"?"":old?.party??"",reference:old?.reference??"",workerId:String(pay?.workerId??""),paymentType:pay?.type??"",mode:pay?.mode??""},session);
  });}catch(e){const code=errorCode(e);if(code==="finance_already_saved")refresh();return code;}refresh();return "finance_entry_saved";
 }
 export async function voidFinancialEntry(_:string,form:FormData):Promise<string>{
  const ctx=await requireTenant(),parsed=voidInput.safeParse(Object.fromEntries(form));if(!parsed.success)return "finance_invalid";const p=parsed.data;
- if(String(ctx.organization._id)!==p.organizationId)return "no_access";
+ if(String(ctx.organization._id)!==p.organizationId||!hasPermission(ctx,"ledger.reverse")||!hasPermission(ctx,"ledger.view")||!hasPermission(ctx,"accounts.view"))return "no_access";
  try{const db=await connectDB();await db.connection.transaction(async session=>{
   const entry=await LedgerEntry.findOne({_id:p.recordId,organizationId:p.organizationId,revision:p.revision,status:"posted"}).session(session);
   if(!entry)throw new MasterError("finance_conflict");
-  const auth=await authorizeMaster(ctx,session,"ledger.reverse",siteOf(entry.siteId),"ledger.view");
+  const auth=await authorizeMaster(ctx,session,"ledger.reverse",undefined,"ledger.view");
   await checkOld(auth,entry,"ledger.reverse",session);
   const prior=auditShape(entry),legs=entryLegs(entry);
   const pay=entry.workerPaymentId?await WorkerPayment.findOne({_id:entry.workerPaymentId,organizationId:p.organizationId,ledgerEntryId:entry._id,revision:entry.revision,status:"posted"}).session(session):null;

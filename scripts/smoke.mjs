@@ -42,8 +42,8 @@ try {
       const db=client.db("siteledger_test");
       for(const [email,admin,paths] of [
         ["qa-billing-admin@example.invalid",true,["/admin","/admin/companies","/admin/plans","/admin/payments?status=all","/admin/subscriptions?state=all"]],
-        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance?date=2024-03-10","/workspace/attendance?date=2024-03-15","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger","/workspace/payroll","/workspace/financial-categories"]],
-        ["qa-staff@example.invalid",false,["/workspace","/workspace/sites","/workspace/workers","/workspace/attendance?date=2024-03-12","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger"]],
+        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance?date=2024-03-10","/workspace/attendance?date=2024-03-15","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger","/workspace/payroll"]],
+        ["qa-staff@example.invalid",false,["/workspace","/workspace/sites","/workspace/workers","/workspace/attendance?date=2024-03-12","/workspace/attendance/report?mode=month&month=2024-03"]],
       ]){
         const user=await db.collection("users").findOne({email});
         assert(user,"Missing integration fixture");
@@ -60,8 +60,11 @@ try {
         for(const path of paths){
           const r=await fetch(origin+path,{headers:{Cookie:cookie},redirect:"manual"});assert.equal(r.status,200,path);
           const html=await r.text();assert.doesNotMatch(html,/NEXT_REDIRECT|Application error: a server-side exception/);
-          if(path==="/workspace/accounts"){if(email==="qa-owner-a@example.invalid")assert.match(html,/QA HDFC/);else {assert.match(html,/QA Visible B Bank/);assert.doesNotMatch(html,/QA Hidden B Bank|QA Shared B Bank|QA HDFC/);}}
-          if(path==="/workspace/ledger"){if(email==="qa-owner-a@example.invalid")assert.match(html,/QA material shop/);else {assert.match(html,/QA Visible entry/);assert.doesNotMatch(html,/QA Hidden entry|QA material shop/);}}
+          if(path==="/workspace/accounts"||path==="/workspace/ledger"){
+            const rendered=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
+            assert.match(rendered,/QA HDFC/);assert.doesNotMatch(rendered,/name="(?:siteId|site|category|toAccountId)"/);
+            if(path==="/workspace/ledger"){assert.match(rendered,/QA material shop/);assert.match(rendered,/Cash In/);assert.match(rendered,/Cash Out/);assert.match(rendered,/Save Cash Out/);}
+          }
           if(path.startsWith("/workspace/payroll"))assert.match(html,/QA Worker A/);
           if(path==="/workspace/subscription")assert.match(html,/Standard/);
           if(path==="/workspace/company"){assert.match(html,/QA Firm A Updated/);assert.match(html,/3456/);assert.doesNotMatch(html,/000000123456/);}
@@ -83,7 +86,18 @@ try {
           }
         }
         if(!admin){
-          const finance=await fetch(origin+"/api/finance/export",{headers:{Cookie:cookie},redirect:"manual"});assert.equal(finance.status,200);const ledgerCsv=await finance.text();if(email==="qa-staff@example.invalid"){assert.match(ledgerCsv,/QA Visible entry/);assert.doesNotMatch(ledgerCsv,/QA Hidden entry|QA material shop/);}else assert.match(ledgerCsv,/QA material shop/);
+          const hdfc=await db.collection("finance_accounts").findOne({name:"QA HDFC"});
+          const finance=await fetch(origin+"/api/finance/export?account="+hdfc._id,{headers:{Cookie:cookie},redirect:"manual"});
+          if(email==="qa-staff@example.invalid"){assert.equal(finance.status,403);}
+          else {
+            assert.equal(finance.status,200);const ledgerCsv=await finance.text();assert.match(ledgerCsv,/QA material shop/);assert.doesNotMatch(ledgerCsv,/Site \/ project|QA Hidden entry/);
+            const sbi=await db.collection("finance_accounts").findOne({name:"QA SBI",organizationId:org._id});
+            const other=await fetch(origin+"/workspace/ledger?account="+sbi._id,{headers:{Cookie:cookie},redirect:"manual"});
+            assert.equal(other.status,200);const otherHtml=await other.text();assert.match(otherHtml,/QA SBI/);assert.doesNotMatch(otherHtml,/QA material shop/);
+            const foreign=await db.collection("finance_accounts").findOne({name:"QA Visible B Bank"});
+            const denied=await fetch(origin+"/api/finance/export?account="+foreign._id,{headers:{Cookie:cookie},redirect:"manual"});assert.equal(denied.status,403);
+            const categories=await fetch(origin+"/workspace/financial-categories",{headers:{Cookie:cookie},redirect:"manual"});assert.equal(categories.status,307);assert.equal(new URL(categories.headers.get("location"),origin).pathname,"/workspace/ledger");
+          }
           const csv=await fetch(origin+"/api/attendance/export?mode=month&month=2024-03",{headers:{Cookie:cookie},redirect:"manual"});
           assert.equal(csv.status,200);assert.match(csv.headers.get("content-type"),/text\/csv/);assert.match(csv.headers.get("cache-control"),/no-store/);
           const csvBody=await csv.text();
@@ -92,7 +106,7 @@ try {
           const invalid=await fetch(origin+"/api/attendance/export?mode=day&date=2099-01-01",{headers:{Cookie:cookie},redirect:"manual"});assert.equal(invalid.status,400);
         }
         if(email==="qa-staff@example.invalid"){
-          for(const path of ["/workspace/company","/workspace/clients","/workspace/trades","/workspace/contractors","/workspace/payroll","/workspace/financial-categories"]){
+          for(const path of ["/workspace/company","/workspace/clients","/workspace/trades","/workspace/contractors","/workspace/payroll","/workspace/financial-categories","/workspace/accounts","/workspace/ledger"]){
             const r=await fetch(origin+path,{headers:{Cookie:cookie},redirect:"manual"});
             assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/no-access");
           }

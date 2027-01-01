@@ -1,22 +1,24 @@
 import {requireTenant,hasPermission} from "@/modules/auth/session";
 import {getMessages} from "@/lib/i18n";
-import {canListLedger,financeAnchor} from "@/modules/finance/access";
-import {accountOptions,financeSites,categoryOptions,ledgerFilters,ledgerRead} from "@/modules/finance/read";
-import {categoryName} from "@/modules/finance/labels";
+import {canListLedger} from "@/modules/finance/access";
+import {accountOptions,bankStatementFilters,ledgerRead} from "@/modules/finance/read";
+import {bankDirection} from "@/modules/finance/policy";
 import {csvCell,decimalMoney} from "@/modules/attendance/policy";
 export const dynamic="force-dynamic";
 export async function GET(request:Request){
  const [ctx,t]=await Promise.all([requireTenant(),getMessages()]);
  const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
- const anchor=financeAnchor(ctx);
- if(!canListLedger(ctx)||!hasPermission(ctx,"reports.view",anchor)||!hasPermission(ctx,"reports.export",anchor))return Response.json({error:"no_access"},{status:403,headers});
- const [accounts,sites,categories]=await Promise.all([accountOptions(ctx),financeSites(ctx),categoryOptions(ctx)]);
- const raw=Object.fromEntries(new URL(request.url).searchParams),filters=ledgerFilters(raw,accounts,sites,categories);
- if(raw.account&&raw.account!==filters.account||raw.site&&raw.site!==filters.site)return Response.json({error:"no_access"},{status:403,headers});
+ if(!canListLedger(ctx)||!hasPermission(ctx,"reports.view")||!hasPermission(ctx,"reports.export"))return Response.json({error:"no_access"},{status:403,headers});
+ const accounts=await accountOptions(ctx),raw=Object.fromEntries(new URL(request.url).searchParams);
+ const account=accounts.find(a=>a.id===raw.account);
+ if(!account)return Response.json({error:"no_access"},{status:403,headers});
+ const filters=bankStatementFilters(raw,accounts);
  if(raw.from&&raw.from!==filters.from||raw.to&&raw.to!==filters.to)return Response.json({error:"finance_invalid_date"},{status:400,headers});
- const max=2000,result=await ledgerRead(ctx,filters,accounts,categories,1,max+1);
+ const max=2000,result=await ledgerRead(ctx,filters,accounts,[],1,max+1);
  if(result.total>max)return Response.json({error:"finance_export_limit"},{status:422,headers});
- const name=(id:string)=>accounts.find(a=>a.id===id)?.name??"";
- const rows=[[t.finance_date,t.finance_payment_type,t.finance_amount,t.finance_account,t.finance_to_account,t.finance_site,t.finance_category,t.finance_source,t.finance_party,t.finance_reference,t.finance_note,t.status_label,t.finance_running,t.finance_void_reason],...result.rows.map(e=>[e.date,t[`finance_${e.kind}`],decimalMoney(e.amountPaise),name(e.accountId),name(e.toAccountId),sites.find(s=>s.id===e.siteId)?.name??t.finance_company_wide,categoryName(t,categories,e.category),e.source==="worker"?t.finance_linked:t.finance_manual,e.party,e.reference,e.note,e.status==="posted"?t.finance_status_posted:t.finance_status_void,e.runningBalance===undefined?"":decimalMoney(BigInt(e.runningBalance)),e.voidReason])];
- return new Response("\uFEFF"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n"),{headers:{...headers,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="siteledger-khatabook.csv"'}});
+ const rows=[[t.finance_date,t.finance_bank_select,t.finance_bank_details,t.finance_in,t.finance_out,t.finance_running,t.status_label,t.finance_bank_original_amount],...result.rows.map(e=>{
+  const direction=bankDirection(e,account.id),posted=e.status==="posted",description=[e.party,e.note,e.reference,e.kind==="transfer"?t.finance_transfer:"",e.voidReason].filter(Boolean).join(" · ");
+  return [e.date,account.name,description,posted&&direction==="in"?decimalMoney(e.amountPaise):"",posted&&direction==="out"?decimalMoney(e.amountPaise):"",e.runningBalance===undefined?"":decimalMoney(BigInt(e.runningBalance)),posted?t.finance_status_posted:t.finance_status_void,posted?"":decimalMoney(e.amountPaise)];
+ })];
+ return new Response("\uFEFF"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n"),{headers:{...headers,"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="siteledger-bank-statement.csv"'}});
 }

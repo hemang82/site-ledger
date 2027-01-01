@@ -708,7 +708,7 @@ describe("Phase 6 actual Hajari",()=>{
 describe("Phase 7 manual multi-account ledger and worker payment integration",()=>{
  it("posts exact balances, validates input and source scope, revises and cancels linked payments atomically",async()=>{
   const {FinanceAccount,LedgerEntry,LedgerPosting,WorkerPayment,FinanceCategory}=await import("@/modules/finance/models");
-  const {saveAccount,saveFinancialEntry,voidFinancialEntry,saveFinanceCategory}=await import("@/modules/finance/actions");
+  const {saveAccount,saveBankEntry,saveFinancialEntry,voidFinancialEntry,saveFinanceCategory}=await import("@/modules/finance/actions");
   const {accountOptions,financeSites,categoryOptions,ledgerFilters,ledgerRead,payrollDetails}=await import("@/modules/finance/read");
   const {canListPayroll}=await import("@/modules/finance/access");
   const aUser=await User.findOne({email:emailA}).orFail(),bUser=await User.findOne({email:emailB}).orFail(),staff=await User.findOne({email:emailStaff}).orFail();
@@ -735,7 +735,11 @@ describe("Phase 7 manual multi-account ledger and worker payment integration",()
   expect((await Promise.all([save(deposit),save(deposit)])).sort()).toEqual(["finance_already_saved","finance_entry_saved"]);
   const expense=entry(aId,hid,{kind:"out",category:String(cat._id),amount:"100.25",party:"QA material shop"});
   expect(await save(expense)).toBe("finance_entry_saved");
-  expect(await save(entry(aId,hid,{kind:"transfer",category:"",toAccountId:sid,amount:"200.00"}))).toBe("finance_entry_saved");
+  expect(await save(entry(aId,hid,{kind:"transfer",category:"",toAccountId:sid,amount:"200.00"}))).toBe("finance_bank_only");
+  // Seed a pre-simplification transfer solely in this isolated QA database.
+  const transfer=await LedgerEntry.create({organizationId:a._id,creationKey:randomUUID(),source:"manual",kind:"transfer",date:"2024-03-10",amountPaise:20000,accountId:h._id,toAccountId:s._id,categoryCode:"",createdBy:aUser._id,updatedBy:aUser._id});
+  await LedgerPosting.insertMany([{organizationId:a._id,entryId:transfer._id,accountId:h._id,revision:1,ordinal:0,effectiveDate:transfer.date,signedPaise:-20000,operation:"apply",createdBy:aUser._id},{organizationId:a._id,entryId:transfer._id,accountId:s._id,revision:1,ordinal:1,effectiveDate:transfer.date,signedPaise:20000,operation:"apply",createdBy:aUser._id}]);
+  expect(await save(entry(aId,hid,{siteId:site}))).toBe("finance_bank_only");
   expect(await saveAccount("",form({...acc(aId,"QA HDFC","3000"),recordId:hid,revision:"1"}))).toBe("finance_opening_locked");
   const balances=async()=>Object.fromEntries((await accountOptions(await requireTenant())).map(x=>[x.name,x.balance]));
   expect(await balances()).toMatchObject({"QA HDFC":"269975","QA SBI":"70000"});
@@ -755,7 +759,8 @@ describe("Phase 7 manual multi-account ledger and worker payment integration",()
   const earned=(await Attendance.find({organizationId:aId,workerId:w._id})).reduce((sum,x)=>sum+BigInt(x.wagePaise),BigInt(0));
   expect((await statement())?.balance.payable).toBe(BigInt(w.openingBalancePaise)+earned-BigInt(55000));
   const edit={...upad,recordId:String(linked._id),revision:"1",accountId:sid,amount:"350.00",date:"2024-03-12"};
-  expect(await save(edit)).toBe("finance_entry_saved");expect(await save(edit)).toBe("finance_conflict");
+  const bankEdit={organizationId:aId,recordId:edit.recordId,revision:edit.revision,creationKey:edit.creationKey,accountId:edit.accountId,kind:"out",amount:edit.amount,date:edit.date,note:"QA worker correction"};
+  expect(await saveBankEntry("",form(bankEdit))).toBe("finance_entry_saved");expect(await saveBankEntry("",form(bankEdit))).toBe("finance_conflict");
   expect(await balances()).toMatchObject({"QA HDFC":"269975","QA SBI":"10000"});
   const changed=await WorkerPayment.findById(payment._id).orFail();expect(changed.amountPaise).toBe(35000);expect(String(changed.accountId)).toBe(sid);expect(changed.revision).toBe(2);
   expect((await statement())?.balance.paid).toBe(BigInt(60000));
@@ -775,22 +780,35 @@ describe("Phase 7 manual multi-account ledger and worker payment integration",()
    await LedgerPosting.collection.updateOne({_id:posting._id},{$set:{signedPaise:posting.signedPaise}});
   }
   await loginAs(emailB);
-  expect(await saveAccount("",form(acc(bId,"QA Visible B Bank","100",b1)))).toBe("finance_account_saved");
-  expect(await saveAccount("",form(acc(bId,"QA Hidden B Bank","100",b2)))).toBe("finance_account_saved");
+  expect(await saveAccount("",form(acc(bId,"QA Visible B Bank","100",b1)))).toBe("finance_invalid");
+  expect(await saveAccount("",form(acc(bId,"QA Visible B Bank","100")))).toBe("finance_account_saved");
+  expect(await saveAccount("",form(acc(bId,"QA Hidden B Bank","100")))).toBe("finance_account_saved");
   expect(await saveAccount("",form(acc(bId,"QA Shared B Bank","100")))).toBe("finance_account_saved");
   const visible=String((await FinanceAccount.findOne({organizationId:bId,name:"QA Visible B Bank"}).orFail())._id),hidden=String((await FinanceAccount.findOne({organizationId:bId,name:"QA Hidden B Bank"}).orFail())._id);
+  // Preserve historical site metadata on old accounts without using it to scope the bank statement.
+  await FinanceAccount.collection.updateOne({_id:new mongoose.Types.ObjectId(visible)},{$set:{siteId:new mongoose.Types.ObjectId(b1)}});
+  await FinanceAccount.collection.updateOne({_id:new mongoose.Types.ObjectId(hidden)},{$set:{siteId:new mongoose.Types.ObjectId(b2)}});
   expect(await save(entry(bId,hid))).toBe("finance_account_unavailable");
-  expect(await save(entry(bId,hidden,{siteId:b2,party:"QA Hidden entry"}))).toBe("finance_entry_saved");
+  expect(await save(entry(bId,hidden,{siteId:b2,party:"QA Hidden entry"}))).toBe("finance_bank_only");
+  expect(await save(entry(bId,hidden,{party:"QA Hidden entry"}))).toBe("finance_entry_saved");
+  const oldManual=await LedgerEntry.findOne({organizationId:bId,party:"QA Hidden entry"}).orFail();
+  await LedgerEntry.collection.updateOne({_id:oldManual._id},{$set:{siteId:new mongoose.Types.ObjectId(b2)}});
+  expect(await saveBankEntry("",form({organizationId:bId,recordId:String(oldManual._id),revision:"1",creationKey:oldManual.creationKey,accountId:hidden,kind:"in",amount:"1001.05",date:oldManual.date,note:"Legacy correction"}))).toBe("finance_entry_saved");
+  expect(String((await LedgerEntry.findById(oldManual._id))?.siteId)).toBe(b2);
+  // Legacy bank can now be selected without attaching any site to a new manual transaction.
+  expect(await save(entry(bId,visible,{party:"QA Visible entry"}))).toBe("finance_entry_saved");
+  expect((await LedgerEntry.findOne({organizationId:bId,party:"QA Visible entry"}))?.siteId).toBeNull();
   const member=await Membership.findOne({organizationId:bId,userId:staff._id}).orFail(),role=await Role.findById(member.roleId).orFail();
   expect(await saveRole("",form({organizationId:bId,roleId:String(member.roleId),name:"Supervisor",permissions:[...role.permissions,"accounts.view","accounts.manage","ledger.view","ledger.post","ledger.reverse","payroll.view","payroll.post"]}))).toBe("role_saved");
   await loginAs(emailStaff,"integration-new-password-456");
   const scoped=await requireTenant();expect(canListPayroll(scoped)).toBe(false);
-  const scopedAccounts=await accountOptions(scoped);expect(scopedAccounts.map(x=>x.id)).toEqual([visible]);
+  const scopedAccounts=await accountOptions(scoped);expect(scopedAccounts).toEqual([]);
   expect(await save(entry(bId,hidden,{siteId:b1}))).toBe("no_access");
   expect(await save(entry(bId,visible,{siteId:b1,kind:"transfer",category:"",toAccountId:hidden}))).toBe("no_access");
-  expect(await save(entry(bId,visible,{siteId:b1,party:"QA Visible entry"}))).toBe("finance_entry_saved");
+  expect(await save(entry(bId,visible,{party:"QA denied entry"}))).toBe("no_access");
+  expect(await saveBankEntry("",form({organizationId:bId,recordId:"",revision:"0",creationKey:randomUUID(),accountId:visible,kind:"in",amount:"100",date:"2024-03-10",note:"QA denied bank entry"}))).toBe("no_access");
   const scopedSites=await financeSites(scoped),scopedCats=await categoryOptions(scoped),visibleLedger=await ledgerRead(scoped,ledgerFilters({},scopedAccounts,scopedSites,scopedCats),scopedAccounts,scopedCats,1,25);
-  expect(visibleLedger.rows.map(x=>x.party)).toEqual(["QA Visible entry"]);
+  expect(visibleLedger.rows).toEqual([]);
   expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
   console.log("PASS multi-bank manual entries, exact individual balances, transfers, duplicate prevention, atomic rollback, linked Upad/Paghar edits and reversals, tenant isolation and posting reconciliation");
   state.jar.clear();
@@ -853,6 +871,52 @@ describe("Phase 7 Hajari end-of-day manual Upad batch",()=>{
   expect(await Attendance.countDocuments({organizationId:bId,date:day})).toBe(0);
   expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
   console.log("PASS atomic end-of-day Hajari/Upad, different accounts, rollback on insufficient balance or foreign account, saved-mark-only payment, replay protection, daily totals and scoped denial");
+  state.jar.clear();
+ },60000);
+});
+
+describe("Simple company-wide bank statement",()=>{
+ it("keeps exact site-free bank credits/debits, separate histories, correction/reversal and legacy reconciliation",async()=>{
+  const {FinanceAccount,LedgerEntry,LedgerPosting}=await import("@/modules/finance/models");
+  const {saveAccount,saveBankEntry,voidFinancialEntry}=await import("@/modules/finance/actions");
+  const {accountOptions,bankStatementFilters,ledgerRead}=await import("@/modules/finance/read");
+  const aUser=await User.findOne({email:emailA}).orFail(),org=await Organization.findOne({ownerId:aUser._id}).orFail(),organizationId=String(org._id);
+  state.jar.clear();await redirectTo(login("",form({email:emailA,password:pw})),"/workspace");
+  const account=(name:string,openingBalance:string)=>({organizationId,name,openingBalance,recordId:"",revision:"0",type:"bank",last4:"",ifsc:"",openingDate:"2024-01-01"});
+  expect(await saveAccount("",form(account("QA Zeta Bank","1000.00")))).toBe("finance_account_saved");
+  expect(await saveAccount("",form(account("QA Zulu Bank","200.00")))).toBe("finance_account_saved");
+  const a=await FinanceAccount.findOne({organizationId,name:"QA Zeta Bank"}).orFail(),b=await FinanceAccount.findOne({organizationId,name:"QA Zulu Bank"}).orFail(),aid=String(a._id),bid=String(b._id);
+  expect(a.siteId).toBeNull();expect(b.siteId).toBeNull();
+  const input=(accountId:string,kind:string,amount:string,date:string,note:string)=>({organizationId,recordId:"",revision:"0",creationKey:randomUUID(),accountId,kind,amount,date,note});
+  const save=(v:Record<string,string>)=>saveBankEntry("",form(v));
+  const earlier=input(aid,"in","500.25","2024-01-05","QA bank deposit"),later=input(aid,"out","140.10","2024-02-01","QA bank withdrawal");
+  expect(await save({...earlier,siteId:String((await Site.findOne({organizationId}).orFail())._id)})).toBe("finance_bank_only");
+  expect(await save({...earlier,kind:"transfer"})).toBe("finance_invalid");
+  expect(await save({...earlier,amount:"0.001"})).toBe("finance_invalid");
+  expect(await save({...earlier,date:"2023-12-31"})).toBe("finance_before_opening");
+  expect(await save({...earlier,accountId:String((await FinanceAccount.findOne({organizationId:{$ne:org._id}}).orFail())._id)})).toBe("finance_account_unavailable");
+  expect(await save(later)).toBe("finance_entry_saved");
+  expect((await Promise.all([save(earlier),save(earlier)])).sort()).toEqual(["finance_already_saved","finance_entry_saved"]);
+  expect(await save(input(bid,"in","23.45","2024-01-10","Other bank only"))).toBe("finance_entry_saved");
+  const ctx=await requireTenant(),read=async(accountId:string,raw:Record<string,unknown>={})=>{const accounts=await accountOptions(ctx);return ledgerRead(ctx,bankStatementFilters({...raw,account:accountId},accounts),accounts,[],1,25);};
+  const statement=await read(aid),other=await read(bid);
+  expect(statement.rows.map(x=>x.runningBalance)).toEqual(["136015","150025"]);expect(statement.cashIn).toBe("50025");expect(statement.cashOut).toBe("14010");
+  expect(other.rows.map(x=>x.note)).toEqual(["Other bank only"]);
+  expect((await read(aid,{from:"2024-02-01",site:"not-a-site",kind:"in",source:"worker"})).rows.map(x=>x.runningBalance)).toEqual(["136015"]);
+  expect(await LedgerEntry.countDocuments({organizationId,accountId:a._id,siteId:{$ne:null}})).toBe(0);
+  const legacyH=await FinanceAccount.findOne({organizationId,name:"QA HDFC"}).orFail(),legacyS=await FinanceAccount.findOne({organizationId,name:"QA SBI"}).orFail();
+  const hs=await read(String(legacyH._id)),ss=await read(String(legacyS._id));
+  expect(BigInt(legacyH.openingBalancePaise)+BigInt(hs.cashIn)-BigInt(hs.cashOut)).toBe(BigInt((await accountOptions(ctx)).find(x=>x.id===String(legacyH._id))!.balance));
+  expect(BigInt(legacyS.openingBalancePaise)+BigInt(ss.cashIn)-BigInt(ss.cashOut)).toBe(BigInt((await accountOptions(ctx)).find(x=>x.id===String(legacyS._id))!.balance));
+  expect(await save(input(aid,"out","1500.01","2024-01-02","Too much before deposit"))).toBe("finance_insufficient_balance");
+  const old=await LedgerEntry.findOne({organizationId,creationKey:later.creationKey}).orFail();
+  expect(await save({...later,recordId:String(old._id),revision:"1",amount:"200.25"})).toBe("finance_entry_saved");
+  expect((await read(aid)).rows[0].runningBalance).toBe("130000");
+  expect(await voidFinancialEntry("",form({organizationId,recordId:String(old._id),revision:"2",reason:"QA reverse withdrawal"}))).toBe("finance_entry_voided");
+  const final=await read(aid);expect(final.cashOut).toBe("0");expect(final.rows[0].status).toBe("void");expect(final.rows[0].runningBalance).toBeUndefined();expect(final.rows[1].runningBalance).toBe("150025");
+  expect(await LedgerPosting.countDocuments({organizationId,entryId:old._id})).toBe(4);
+  expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
+  console.log("PASS simple bank-wise ledger: no site, exact date-ordered balances, isolated account history, old transfers, input validation, safe correction and cancellation");
   state.jar.clear();
  },60000);
 });

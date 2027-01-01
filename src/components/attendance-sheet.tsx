@@ -7,7 +7,7 @@ import {statusTone} from "@/lib/status-tone";
 import type en from "@/messages/en.json";
 type T=typeof en;
 export type SheetRow={workerId:string;siteId:string;name:string;revision:number;workerRevision:number;status:AttendanceStatus|null;otHalfHours:number;remark:string;dailyRatePaise:number;otRatePaise:number;wagePaise:number;canEdit:boolean;savedUpad?:string;siteOptions:{id:string;name:string}[]};
-type UpadAccount={id:string;name:string;siteId:string;balance:string;type:AccountType};
+type UpadAccount={id:string;name:string;balance:string;type:AccountType};
 type UpadDraft={amount:string;accountId?:string;creationKey:string};
 function requestKey(){
  const bytes=crypto.getRandomValues(new Uint8Array(16));
@@ -29,12 +29,12 @@ export function AttendanceSheet({t,organizationId,date,site,rows,canBulk,canUpad
  const changed=rows.filter(r=>r.canEdit&&drafts[r.workerId]&&JSON.stringify(drafts[r.workerId])!==JSON.stringify(initial(r)));
  const invalidAttendance=changed.some(r=>!drafts[r.workerId].status||parseOt(drafts[r.workerId].ot)===null);
  const payload=changed.map(r=>({workerId:r.workerId,siteId:drafts[r.workerId].siteId,revision:r.revision,workerRevision:r.workerRevision,status:drafts[r.workerId].status,otHalfHours:parseOt(drafts[r.workerId].ot),remark:drafts[r.workerId].remark}));
- const eligible=(siteId:string)=>upadAccounts.filter(a=>!a.siteId||a.siteId===siteId);
- const selectedAccount=(r:SheetRow,d:Draft)=>eligible(d.siteId).find(a=>a.id===(upadDrafts[r.workerId]?.accountId??defaultAccount));
+ const eligible=()=>upadAccounts;
+ const selectedAccount=(r:SheetRow)=>eligible().find(a=>a.id===(upadDrafts[r.workerId]?.accountId??defaultAccount));
  const paymentRows=canUpad?rows.flatMap(r=>{
   const upad=upadDrafts[r.workerId],d=drafts[r.workerId]??initial(r),amount=upadAmountState(upad?.amount??"");
   if(!upad||amount.kind==="empty")return [];
-  const account=selectedAccount(r,d);
+  const account=selectedAccount(r);
   return [{row:r,upad,d,amount,account,valid:amount.kind==="valid"&&!!account&&!!d.status&&(r.revision>0||changed.some(x=>x.workerId===r.workerId))}];
  }):[];
  const paymentPayload=paymentRows.map(p=>({workerId:p.row.workerId,siteId:p.d.siteId,attendanceRevision:p.row.revision,creationKey:p.upad.creationKey,amount:p.upad.amount,accountId:p.account?.id??""}));
@@ -74,7 +74,7 @@ export function AttendanceSheet({t,organizationId,date,site,rows,canBulk,canUpad
  {!rows.length&&<p className="muted">{t.attendance_empty}</p>}
  {rows.map(r=>{
   const d=drafts[r.workerId]??initial(r),ot=parseOt(d.ot),isDirty=changed.some(x=>x.workerId===r.workerId),preview=d.status&&ot!==null?wagePaise(d.status,r.dailyRatePaise,r.otRatePaise,ot):null;
-  const upad=upadDrafts[r.workerId],upadState=upadAmountState(upad?.amount??""),account=selectedAccount(r,d),choices=eligible(d.siteId),canRecord=canUpad&&(r.canEdit||r.revision>0)&&(choices.length>0||!!upad?.amount);
+  const upad=upadDrafts[r.workerId],upadState=upadAmountState(upad?.amount??""),account=selectedAccount(r),choices=eligible(),canRecord=canUpad&&(r.canEdit||r.revision>0)&&(choices.length>0||!!upad?.amount);
   return <article key={r.workerId} className="hajari-row"><div className="grid gap-1 min-w-0"><div className="flex flex-wrap items-center gap-2"><strong className="break-words">{r.name}</strong><span className="state-chip" data-tone={isDirty?"warning":r.revision?"success":"info"}>{isDirty?t.attendance_unsaved:r.revision?t.attendance_marked:t.attendance_unmarked}</span></div><span className="muted text-sm break-words">{r.siteOptions.find(s=>s.id===d.siteId)?.name??"—"} · {t.daily_wage}: {exactMoney(r.dailyRatePaise)}</span></div>
    <div className="hajari-inputs">
     <div className="grid gap-1"><span className="muted text-xs">{t.status_label}</span><div className="hajari-toggle" role="group" aria-label={t.status_label+" "+r.name}>{attendanceStatuses.map(status=><button key={status} type="button" aria-pressed={d.status===status} aria-label={labels[status]} title={labels[status]} data-status={status} disabled={!r.canEdit||busy} onClick={()=>update(r,{status})}>{status}</button>)}</div></div>

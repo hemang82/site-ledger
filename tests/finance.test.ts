@@ -1,9 +1,9 @@
 import {describe,it,expect,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 vi.mock("next/headers",()=>({cookies:async()=>({})}));
-import {accountInput,entryInput,movementLegs,payrollBalance,ledgerFeatureAllowed,payrollFeatureAllowed,voidInput} from "../src/modules/finance/policy";
+import {accountInput,entryInput,bankEntryInput,bankDirection,movementLegs,payrollBalance,ledgerFeatureAllowed,payrollFeatureAllowed,voidInput} from "../src/modules/finance/policy";
 import {FinanceAccount,LedgerEntry,LedgerPosting,WorkerPayment} from "../src/modules/finance/models";
-import {canListAccounts,canListLedger,canListPayroll,canPostPayroll,financeSiteScope} from "../src/modules/finance/access";
+import {canListAccounts,canListLedger,canListPayroll,canPostPayroll,financeCompanyScope} from "../src/modules/finance/access";
 import type {TenantContext} from "../src/modules/masters/access";
 const org="507f1f77bcf86cd799439011",account="507f1f77bcf86cd799439012",other="507f1f77bcf86cd799439013",site="507f1f77bcf86cd799439014",worker="507f1f77bcf86cd799439015",key="d0565386-caca-4f32-8fce-49b3387b277f";
 const entry={organizationId:org,recordId:"",revision:"0",creationKey:key,source:"manual",kind:"out",date:"2024-02-29",amount:"100.05",accountId:account,toAccountId:"",siteId:"",category:"material",party:"",note:"",reference:"",workerId:"",paymentType:"",mode:""};
@@ -31,10 +31,20 @@ describe("manual ledger and payroll policy",()=>{
  });
  it("requires scope and all-site payroll rights",()=>{
   const ctx={organization:{_id:org},membership:{organizationId:org,siteAccess:"assigned",assignedSiteIds:[site]},owner:false,permissions:["accounts.view","ledger.view","ledger.post","payroll.view","payroll.post"]} as unknown as TenantContext;
-  expect(canListAccounts(ctx)).toBe(true);expect(canListLedger(ctx)).toBe(true);expect(canListPayroll(ctx)).toBe(false);expect(canPostPayroll(ctx)).toBe(false);
-  expect(financeSiteScope(ctx,"accounts.view")).toEqual({organizationId:org,siteId:{$in:[site]}});
+  expect(canListAccounts(ctx)).toBe(false);expect(canListLedger(ctx)).toBe(false);expect(canListPayroll(ctx)).toBe(false);expect(canPostPayroll(ctx)).toBe(false);
+  expect(financeCompanyScope(ctx,"accounts.view")).toEqual({organizationId:org,_id:{$in:[]}});
   const all={...ctx,membership:{...ctx.membership,siteAccess:"all" as const}};
   expect(canPostPayroll(all)).toBe(true);expect(canListLedger({...all,permissions:["ledger.view"]})).toBe(false);
+ });
+ it("accepts only bank credits/debits in the simplified form and reconciles legacy transfers by selected account",()=>{
+  const simple={organizationId:org,recordId:"",revision:"0",creationKey:key,accountId:account,kind:"in",amount:"100.05",date:"2024-02-29",note:"Deposit"};
+  expect(bankEntryInput.parse(simple).amount).toBe(10005);
+  expect(bankEntryInput.safeParse({...simple,kind:"transfer"}).success).toBe(false);
+  expect(bankEntryInput.safeParse({...simple,amount:"0.001"}).success).toBe(false);
+  expect(accountInput.safeParse({...bank,siteId:site}).success).toBe(false);
+  expect(bankDirection({kind:"transfer",accountId:account,toAccountId:other},account)).toBe("out");
+  expect(bankDirection({kind:"transfer",accountId:account,toAccountId:other},other)).toBe("in");
+  expect(bankDirection({kind:"out",accountId:account,toAccountId:""},other)).toBeNull();
  });
  it("enforces schema link and posting constraints",async()=>{
   await expect(new FinanceAccount({organizationId:org,name:"HDFC",nameKey:"hdfc",type:"bank",openingBalancePaise:100,openingDate:"2024-01-01",createdBy:org,updatedBy:org}).validate()).resolves.toBeUndefined();
