@@ -24,7 +24,7 @@ try {
   assert.match(login,/Account created successfully/);
   assert.doesNotMatch(login,/<a[^>]*href="\/forgot-password"/);
   assert.doesNotMatch(login,/<summary[^>]*>Resend verification<\/summary>/);
-  for(const path of ["/workspace","/workspace/roles","/workspace/team","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites"]){
+  for(const path of ["/workspace","/workspace/roles","/workspace/team","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/workers","/workspace/trades","/workspace/contractors"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
   }
   for(const path of ["/admin","/admin/companies","/admin/companies/000000000000000000000001","/admin/plans","/admin/payments","/admin/subscriptions"]){const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/admin/login");}
@@ -42,8 +42,8 @@ try {
       const db=client.db("siteledger_test");
       for(const [email,admin,paths] of [
         ["qa-billing-admin@example.invalid",true,["/admin","/admin/companies","/admin/plans","/admin/payments?status=all","/admin/subscriptions?state=all"]],
-        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team"]],
-        ["qa-staff@example.invalid",false,["/workspace","/workspace/sites"]],
+        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors"]],
+        ["qa-staff@example.invalid",false,["/workspace","/workspace/sites","/workspace/workers"]],
       ]){
         const user=await db.collection("users").findOne({email});
         assert(user,"Missing integration fixture");
@@ -63,10 +63,14 @@ try {
           if(path==="/workspace/company"){assert.match(html,/QA Firm A Updated/);assert.match(html,/3456/);assert.doesNotMatch(html,/000000123456/);}
           if(path==="/workspace/clients")assert.match(html,/QA Client A/);
           if(path==="/workspace/sites"&&email==="qa-staff@example.invalid"){assert.match(html,/QA Assigned Site B1/);assert.doesNotMatch(html,/QA Hidden Site B2|QA Site A1/);}
-          if(path==="/workspace/sites"&&email==="qa-owner-a@example.invalid")assert.match(html,/QA Site A2/);
+          if(path==="/workspace/sites"&&email==="qa-owner-a@example.invalid")assert.match(html,/QA Site A4/);
+          if(path==="/workspace/workers"&&email==="qa-staff@example.invalid"){assert.match(html,/QA Visible Worker B1/);assert.doesNotMatch(html,/QA Hidden Worker B2|QA Worker A|QA Contractor A/);}
+          if(path==="/workspace/workers"&&email==="qa-owner-a@example.invalid"){assert.match(html,/QA Worker A/);assert.doesNotMatch(html,/QA Hidden Worker B2|QA Visible Worker B1/);}
+          if(path==="/workspace/trades")assert.match(html,/QA Scaffolding/);
+          if(path==="/workspace/contractors")assert.match(html,/QA Contractor A/);
         }
         if(email==="qa-staff@example.invalid"){
-          for(const path of ["/workspace/company","/workspace/clients"]){
+          for(const path of ["/workspace/company","/workspace/clients","/workspace/trades","/workspace/contractors"]){
             const r=await fetch(origin+path,{headers:{Cookie:cookie},redirect:"manual"});
             assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/no-access");
           }

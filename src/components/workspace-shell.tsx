@@ -1,14 +1,14 @@
 import Link from "next/link";
 import {WorkspaceNavLink} from "./workspace-nav-link";
-import {HardHat,LayoutDashboard,Users,ShieldCheck,Building2,LogOut,Globe,ChevronDown,CalendarClock,MapPinned,ContactRound,Settings,Menu} from "lucide-react";
+import {HardHat,LayoutDashboard,Users,ShieldCheck,Building2,LogOut,Globe,ChevronDown,CalendarClock,MapPinned,ContactRound,Settings,Menu,UserRound,Wrench,BriefcaseBusiness} from "lucide-react";
 import type en from "@/messages/en.json";
 import {logout} from "@/modules/auth/actions";
 import {setLanguage} from "@/lib/language-action";
 import {switchWorkspace} from "@/modules/access/tenancy";
-type Props={t:typeof en;lang:string;company:string;user:string;email?:string;owner:boolean;canViewTeam?:boolean;canViewSites?:boolean;canViewClients?:boolean;organizationId?:string;workspaces?:{id:string;name:string}[];preview?:boolean;children:React.ReactNode};
-export function WorkspaceShell({t,lang,company,user,email,owner,canViewTeam,canViewSites,canViewClients,organizationId,workspaces=[],preview,children}:Props){
+type Props={t:typeof en;lang:string;company:string;user:string;email?:string;owner:boolean;canViewTeam?:boolean;canViewWorkers?:boolean;canViewLaborDirectory?:boolean;canViewSites?:boolean;canViewClients?:boolean;organizationId?:string;workspaces?:{id:string;name:string}[];preview?:boolean;children:React.ReactNode};
+export function WorkspaceShell({t,lang,company,user,email,owner,canViewTeam,canViewWorkers,canViewLaborDirectory,canViewSites,canViewClients,organizationId,workspaces=[],preview,children}:Props){
  const root=preview?"/preview":"/workspace";
- const links=[{href:root,label:t.overview,Icon:LayoutDashboard},...((owner||canViewSites)&&!preview?[{href:root+"/sites",label:t.sites,Icon:MapPinned}]:[]),...((owner||canViewClients)&&!preview?[{href:root+"/clients",label:t.clients,Icon:ContactRound}]:[]),...((owner||canViewTeam)&&!preview?[{href:root+"/team",label:t.team,Icon:Users}]:[]),...(owner&&!preview?[{href:root+"/roles",label:t.roles,Icon:ShieldCheck},{href:root+"/subscription",label:t.subscriptions,Icon:CalendarClock},{href:root+"/company",label:t.company_profile,Icon:Settings}]:[])];
+ const links=[{href:root,label:t.overview,Icon:LayoutDashboard},...((owner||canViewSites)&&!preview?[{href:root+"/sites",label:t.sites,Icon:MapPinned}]:[]),...((owner||canViewWorkers)&&!preview?[{href:root+"/workers",label:t.workers,Icon:UserRound}]:[]),...((owner||canViewClients)&&!preview?[{href:root+"/clients",label:t.clients,Icon:ContactRound}]:[]),...((owner||canViewTeam)&&!preview?[{href:root+"/team",label:t.team,Icon:Users}]:[]),...((owner||canViewLaborDirectory)&&!preview?[{href:root+"/contractors",label:t.contractors,Icon:BriefcaseBusiness},{href:root+"/trades",label:t.trades,Icon:Wrench}]:[]),...(owner&&!preview?[{href:root+"/roles",label:t.roles,Icon:ShieldCheck},{href:root+"/subscription",label:t.subscriptions,Icon:CalendarClock},{href:root+"/company",label:t.company_profile,Icon:Settings}]:[])];
  return <div className="workspace-shell">
   <aside className="workspace-sidebar"><Link className="brand sidebar-brand" href={root}><span className="brand-mark"><HardHat size={22}/></span> SiteLedger</Link>
    <div className="workspace-company"><Building2 size={20}/><div className="min-w-0"><strong className="block truncate">{company}</strong><span>{owner?t.owner:t.member}</span></div></div>

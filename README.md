@@ -19,3 +19,5 @@ Registration creates a pending organization and one owner membership atomically,
 All development occurs on `development`; keep `main` stable. No deployment in this phase.
 
 See [architecture and delivery gates](docs/architecture.md).
+
+- [Phase 5: workers, trades and contractors](docs/phase-5.md)

@@ -11,7 +11,7 @@ export function RoleForm({t,orgId,role}:{t:typeof en;orgId:string;role?:{id:stri
  return <form action={submit} className="grid gap-4">
   <input type="hidden" name="organizationId" value={orgId}/><input type="hidden" name="roleId" value={role?.id??""}/>
   <label>{t.role_name}<input name="name" required minLength={2} maxLength={80} defaultValue={role?.name}/></label>
-  <div className="permission-grid">{Object.entries(groups).map(([group,keys])=><fieldset key={group} className="permission-group"><legend>{group.replace("_"," ")}</legend>{keys?.map(p=><label className="permission-option" key={p}><input type="checkbox" name="permissions" value={p} defaultChecked={role?.permissions.includes(p)}/><span>{p.split(".")[1].replace("_"," ")}</span></label>)}</fieldset>)}</div>
+  <p className="muted text-sm">{t.worker_scope_note}</p><div className="permission-grid">{Object.entries(groups).map(([group,keys])=><fieldset key={group} className="permission-group"><legend>{group.replace("_"," ")}</legend>{keys?.map(p=><label className="permission-option" key={p}><input type="checkbox" name="permissions" value={p} defaultChecked={role?.permissions.includes(p)}/><span>{p.split(".")[1].replace("_"," ")}</span></label>)}</fieldset>)}</div>
   <button className="button justify-self-start" disabled={pending}>{pending?t.pending_action:role?t.save:t.save_role}</button>{state&&<p className="status" data-tone={statusTone(state)} role="status">{t[state as keyof typeof t]??t.role_error}</p>}
  </form>;
 }
