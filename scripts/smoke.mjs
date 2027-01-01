@@ -24,7 +24,7 @@ try {
   assert.match(login,/Account created successfully/);
   assert.doesNotMatch(login,/<a[^>]*href="\/forgot-password"/);
   assert.doesNotMatch(login,/<summary[^>]*>Resend verification<\/summary>/);
-  for(const path of ["/workspace","/workspace/roles","/workspace/team","/workspace/subscription"]){
+  for(const path of ["/workspace","/workspace/roles","/workspace/team","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
   }
   for(const path of ["/admin","/admin/companies","/admin/companies/000000000000000000000001","/admin/plans","/admin/payments","/admin/subscriptions"]){const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/admin/login");}
@@ -42,7 +42,8 @@ try {
       const db=client.db("siteledger_test");
       for(const [email,admin,paths] of [
         ["qa-billing-admin@example.invalid",true,["/admin","/admin/companies","/admin/plans","/admin/payments?status=all","/admin/subscriptions?state=all"]],
-        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription"]],
+        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team"]],
+        ["qa-staff@example.invalid",false,["/workspace","/workspace/sites"]],
       ]){
         const user=await db.collection("users").findOne({email});
         assert(user,"Missing integration fixture");
@@ -59,13 +60,23 @@ try {
           const r=await fetch(origin+path,{headers:{Cookie:cookie},redirect:"manual"});assert.equal(r.status,200,path);
           const html=await r.text();assert.doesNotMatch(html,/NEXT_REDIRECT|Application error: a server-side exception/);
           if(path==="/workspace/subscription")assert.match(html,/Standard/);
+          if(path==="/workspace/company"){assert.match(html,/QA Firm A Updated/);assert.match(html,/3456/);assert.doesNotMatch(html,/000000123456/);}
+          if(path==="/workspace/clients")assert.match(html,/QA Client A/);
+          if(path==="/workspace/sites"&&email==="qa-staff@example.invalid"){assert.match(html,/QA Assigned Site B1/);assert.doesNotMatch(html,/QA Hidden Site B2|QA Site A1/);}
+          if(path==="/workspace/sites"&&email==="qa-owner-a@example.invalid")assert.match(html,/QA Site A2/);
+        }
+        if(email==="qa-staff@example.invalid"){
+          for(const path of ["/workspace/company","/workspace/clients"]){
+            const r=await fetch(origin+path,{headers:{Cookie:cookie},redirect:"manual"});
+            assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/no-access");
+          }
         }
         if(!admin){
           const r=await fetch(origin+"/admin/plans",{headers:{Cookie:cookie},redirect:"manual"});
           assert.equal(r.status,307);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/no-access");
         }
       }
-      console.log("PASS authenticated production HTTP: admin company/plans/payment/subscription screens, owner subscription, forbidden admin access");
+      console.log("PASS authenticated production HTTP: admin company/plans/payment/subscription screens, owner subscription, master screens, assigned staff isolation, forbidden admin access");
     }finally{
       if(inserted.length)await client.db("siteledger_test").collection("sessions").deleteMany({_id:{$in:inserted}});
       await client.close();
