@@ -21,3 +21,5 @@ All development occurs on `development`; keep `main` stable. No deployment in th
 See [architecture and delivery gates](docs/architecture.md).
 
 - [Phase 5: workers, trades and contractors](docs/phase-5.md)
+
+- [Phase 6: daily Hajari, snapshots and muster reports](docs/phase-6.md)

@@ -135,3 +135,56 @@ select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .workspace-sidebar{overflow-y:auto}
 
 @media(max-width:480px){.workspace-mobile-menu nav{position:fixed;top:110px;left:14px;right:14px;width:auto;max-height:calc(100dvh - 190px);overflow:auto}}
+
+/* Phase 6: quick touch-friendly Hajari marking and printable muster. */
+.hajari-row{display:grid;gap:10px;padding:12px 0;border-top:1px solid var(--line);min-width:0}
+.hajari-inputs{display:grid;grid-template-columns:minmax(132px,1fr) minmax(76px,.65fr) minmax(95px,1fr);gap:10px;align-items:end}
+.hajari-toggle{display:flex;gap:5px}
+.hajari-toggle button{min-height:44px;min-width:40px;flex:1;border:1px solid var(--input-line);border-radius:8px;background:var(--surface);color:var(--ink);font-weight:700;cursor:pointer}
+.hajari-toggle button[aria-pressed="true"][data-status="P"]{background:var(--success-soft);color:var(--success);border-color:var(--success)}
+.hajari-toggle button[aria-pressed="true"][data-status="H"]{background:var(--warning-soft);color:var(--warning);border-color:var(--warning)}
+.hajari-toggle button[aria-pressed="true"][data-status="A"]{background:var(--danger-soft);color:var(--danger);border-color:var(--danger)}
+.hajari-toggle button:disabled{cursor:default}
+.hajari-ot{font-size:12px;min-width:0}
+.hajari-ot input{font-size:16px;padding:8px;margin-top:4px;min-width:0}
+.hajari-wage{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.hajari-metric{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.hajari-metric strong{font-size:clamp(1rem,2.3vw,1.65rem)}
+.hajari-metric strong[data-tone="success"]{color:var(--success)}
+.hajari-metric strong[data-tone="warning"]{color:var(--warning)}
+.hajari-metric strong[data-tone="danger"]{color:var(--danger)}
+.hajari-more summary{cursor:pointer;color:var(--primary);font-size:13px;min-height:32px;display:flex;align-items:center}
+.hajari-more summary::before{content:"+ ";margin-right:5px}
+.hajari-more[open] summary::before{content:"− "}
+.hajari-save{display:grid;gap:8px;position:sticky;bottom:0;background:var(--surface);padding:10px 0;z-index:5;justify-items:start;border-top:1px solid var(--line)}
+@media(min-width:1024px){.hajari-row{grid-template-columns:minmax(180px,1fr) minmax(320px,1.5fr);align-items:center}.hajari-more{grid-column:1/-1}}
+@media(max-width:800px){.hajari-save{bottom:68px}.hajari-inputs{gap:7px;grid-template-columns:minmax(126px,1fr) minmax(65px,.56fr) minmax(72px,.75fr)}.hajari-toggle button{min-width:37px}}
+@media(max-width:355px){.hajari-inputs{grid-template-columns:1fr 1fr}.hajari-wage{grid-column:1/-1}}
+.attendance-table-scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:8px}
+.attendance-table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+.attendance-table th,.attendance-table td{border:1px solid var(--line);padding:9px 8px;min-width:65px;vertical-align:top;overflow-wrap:anywhere}
+.attendance-table thead th{background:var(--primary-soft);color:var(--primary-hover);font-weight:650}
+.attendance-table tbody th{min-width:140px}
+.muster-table{font-size:12px;text-align:center}
+.muster-table th,.muster-table td{min-width:34px;padding:5px}
+.muster-table th:first-child{position:sticky;left:0;min-width:140px;text-align:left;background:var(--surface);z-index:1}
+.muster-table td[data-mark="P"]{background:var(--success-soft);color:var(--success)}
+.muster-table td[data-mark="H"]{background:var(--warning-soft);color:var(--warning)}
+.muster-table td[data-mark="A"]{background:var(--danger-soft);color:var(--danger)}
+@page hajari{size:A4 landscape;margin:8mm}
+@media print{
+ body:has(.attendance-print){background:white;color:#111}
+ body:has(.attendance-print) .workspace-sidebar,body:has(.attendance-print) .workspace-top,body:has(.attendance-print) .mobile-nav,.attendance-print .no-print{display:none!important}
+ body:has(.attendance-print) .workspace-shell,body:has(.attendance-print) .workspace-body{display:block!important;margin:0!important;min-height:0!important;width:100%!important}
+ body:has(.attendance-print) .workspace-content{padding:0!important;max-width:none!important}
+ .attendance-print{page:hajari}
+ .attendance-print .panel{padding:0!important;border:0!important;box-shadow:none!important;gap:5px!important}
+ .attendance-print .attendance-table-scroll{overflow:visible;border:0}
+ .attendance-print table{table-layout:fixed;font-size:8pt;width:100%}
+ .attendance-print .muster-table{font-size:6.5pt}
+ .attendance-print th,.attendance-print td{min-width:0!important;padding:2px!important;overflow-wrap:anywhere;border-color:#bcbcbc}
+ .attendance-print .muster-table th:first-child{position:static;width:25mm}
+ .attendance-print .muster-table th:last-child{width:20mm}
+ .attendance-print thead{display:table-header-group}
+ .attendance-print tr{break-inside:avoid}
+}

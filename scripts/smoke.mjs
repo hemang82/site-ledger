@@ -24,7 +24,7 @@ try {
   assert.match(login,/Account created successfully/);
   assert.doesNotMatch(login,/<a[^>]*href="\/forgot-password"/);
   assert.doesNotMatch(login,/<summary[^>]*>Resend verification<\/summary>/);
-  for(const path of ["/workspace","/workspace/roles","/workspace/team","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/workers","/workspace/trades","/workspace/contractors"]){
+  for(const path of ["/workspace","/workspace/roles","/workspace/team","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance","/workspace/attendance/report"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
   }
   for(const path of ["/admin","/admin/companies","/admin/companies/000000000000000000000001","/admin/plans","/admin/payments","/admin/subscriptions"]){const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/admin/login");}
@@ -42,8 +42,8 @@ try {
       const db=client.db("siteledger_test");
       for(const [email,admin,paths] of [
         ["qa-billing-admin@example.invalid",true,["/admin","/admin/companies","/admin/plans","/admin/payments?status=all","/admin/subscriptions?state=all"]],
-        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors"]],
-        ["qa-staff@example.invalid",false,["/workspace","/workspace/sites","/workspace/workers"]],
+        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance?date=2024-03-10","/workspace/attendance/report?mode=month&month=2024-03"]],
+        ["qa-staff@example.invalid",false,["/workspace","/workspace/sites","/workspace/workers","/workspace/attendance?date=2024-03-12","/workspace/attendance/report?mode=month&month=2024-03"]],
       ]){
         const user=await db.collection("users").findOne({email});
         assert(user,"Missing integration fixture");
@@ -68,6 +68,18 @@ try {
           if(path==="/workspace/workers"&&email==="qa-owner-a@example.invalid"){assert.match(html,/QA Worker A/);assert.doesNotMatch(html,/QA Hidden Worker B2|QA Visible Worker B1/);}
           if(path==="/workspace/trades")assert.match(html,/QA Scaffolding/);
           if(path==="/workspace/contractors")assert.match(html,/QA Contractor A/);
+          if(path.startsWith("/workspace/attendance")){
+            if(email==="qa-owner-a@example.invalid"){assert.match(html,/QA Worker A/);assert.doesNotMatch(html,/QA Visible Worker B1|QA Hidden Worker B2/);}
+            if(email==="qa-staff@example.invalid"){assert.match(html,/QA Visible Worker B1/);assert.doesNotMatch(html,/QA Hidden Worker B2|QA Worker A/);}
+          }
+        }
+        if(!admin){
+          const csv=await fetch(origin+"/api/attendance/export?mode=month&month=2024-03",{headers:{Cookie:cookie},redirect:"manual"});
+          assert.equal(csv.status,200);assert.match(csv.headers.get("content-type"),/text\/csv/);assert.match(csv.headers.get("cache-control"),/no-store/);
+          const csvBody=await csv.text();
+          if(email==="qa-staff@example.invalid"){assert.match(csvBody,/QA Visible Worker B1/);assert.doesNotMatch(csvBody,/QA Hidden Worker B2|QA Worker A/);}
+          else {assert.match(csvBody,/QA Worker A/);assert.doesNotMatch(csvBody,/QA Hidden Worker B2|QA Visible Worker B1/);}
+          const invalid=await fetch(origin+"/api/attendance/export?mode=day&date=2099-01-01",{headers:{Cookie:cookie},redirect:"manual"});assert.equal(invalid.status,400);
         }
         if(email==="qa-staff@example.invalid"){
           for(const path of ["/workspace/company","/workspace/clients","/workspace/trades","/workspace/contractors"]){

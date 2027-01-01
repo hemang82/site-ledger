@@ -19,12 +19,12 @@ Multi-company paid SaaS; one company per owner; public and platform-admin regist
 2. Platform admin and subscription plans, manual payment proof review, atomic activation, immutable plan snapshots, configurable expiry policy. Expiry behavior must be confirmed before enforcing it.
 3. Company profile, client and site masters, assigned-site permissions, current subscription site/user capacity implemented in Phase 4. Phase 5 adds worker, standard/custom trade and optional subcontractor masters, site-scoped access and exact rate/opening-balance paise. Account and BOQ masters remain pending. Financial permissions and tenant/site scoping in every repository and API.
 4. Khatabook transaction header + ledger postings with deterministic Decimal128/Decimal.js arithmetic. Opening/current balance reconciliation; self transfers excluded from income/outflow KPIs; idempotency, audited reversal subject to approval.
-5. Hajari present/half/absent + OT, historical rate snapshots, period payroll opening balances, linked Upad/Paghar Cash Out in one transaction, WhatsApp slips.
+5. Phase 6 implements Hajari P/H/A + OT, one mark per worker/day with authorized actual-site override, historical rate snapshots, bulk marking and daily/monthly reports. Period payroll opening balances, linked Upad/Paghar Cash Out in one transaction, WhatsApp slips remain future.
 6. Measurement sheet and RA bills: dimension precision, unit enforcement, immutable snapshots, separate taxable vs gross cumulative totals, configurable GST, TDS and retention, client receipt Cash In, accurate PDF and Excel exports. Actual workbook and CA validation needed.
 7. Dashboard, reports, exports, receipt storage, full EN/GU translation, responsive QA, PWA, security and deployment readiness.
 
 ## Unresolved business logic
-Subscription expiry access; cross-site daily attendance; overdraft policy; finalized billing corrections and reversals; cumulative vs period billing; statutory tax treatment; retention releases. No implementation should silently choose financially material rules.
+Subscription expiry access; multi-site split per worker/day (current SRS single mark with site override); overdraft policy; finalized billing corrections and reversals; cumulative vs period billing; statutory tax treatment; retention releases. No implementation should silently choose financially material rules.
 
 ## Tests / launch gates
 Unit tests cover credential hashing/validation, token representation and core permissions. Integration and end-to-end tests with real ephemeral test MongoDB and test email provider still required; do not treat unit coverage as proof of isolation, financial accuracy or production readiness.
