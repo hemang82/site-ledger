@@ -4,12 +4,13 @@ import type {ClientSession,Types} from "mongoose";
 import {connectDB} from "@/lib/db";
 import {Audit} from "../auth/models";
 import {requireTenant,hasPermission} from "../auth/session";
+import {Worker} from "../labor/models";
 import {CompanyProfile,Client,Site} from "./models";
 import {profileInput,clientInput,siteInput,archiveInput,nameKey} from "./policy";
 import {companyDataKey,encryptAccount} from "./secret";
 import {authorizeMaster,enforceSiteCapacity,MasterError,type TenantContext} from "./access";
 function refresh(){
- for(const path of ["/workspace","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team"])revalidatePath(path);
+ for(const path of ["/workspace","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers"])revalidatePath(path);
 }
 function result(error:unknown){
  if(error instanceof MasterError)return error.message;
@@ -125,6 +126,7 @@ export async function setSiteArchived(_:string,form:FormData):Promise<string>{
    const site=await Site.findOne({_id:p.recordId,organizationId:p.organizationId,revision:p.revision,archived:!p.archived}).session(session);
    if(!site)throw new MasterError("master_conflict");
    if(!p.archived)await enforceSiteCapacity(p.organizationId,session);
+   if(p.archived&&await Worker.exists({organizationId:p.organizationId,siteId:site._id,active:true}).session(session))throw new MasterError("site_has_active_workers");
    site.archived=p.archived;site.revision++;site.updatedBy=ctx.user._id;await site.save({session});
    await audit(ctx,p.archived?"site.archive":"site.restore",site._id,session);
   });

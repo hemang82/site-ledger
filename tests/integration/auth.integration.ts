@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,describe,expect,it,vi} from "vitest";
 import mongoose from "mongoose";
-import {randomBytes} from "node:crypto";
+import {randomBytes,randomUUID} from "node:crypto";
 
 const state=vi.hoisted(()=>({
  jar:new Map<string,string>(),
@@ -22,6 +22,9 @@ vi.mock("@/modules/auth/mail",()=>({
 import {connectDB} from "@/lib/db";
 import {CompanyProfile,Client,Site} from "@/modules/masters/models";
 import {saveCompanyProfile,saveClient,saveSite,setClientArchived,setSiteArchived} from "@/modules/masters/actions";
+import {Worker,WorkerTrade,Contractor} from "@/modules/labor/models";
+import {saveWorker,setWorkerActive,saveTrade,saveContractor,setTradeArchived,setContractorArchived} from "@/modules/labor/actions";
+import {canListWorkers,workerScope} from "@/modules/labor/access";
 import {canListSites,siteScope} from "@/modules/masters/access";
 import {decryptAccount} from "@/modules/masters/secret";
 import {adminRecord,insertAdmin,checkFirstAdmin} from "../../scripts/admin-setup-core.mjs";
@@ -300,7 +303,7 @@ describe("Phase 3 SaaS billing on real MongoDB",()=>{
   const aUser=await User.findOne({email:emailA}).orFail(),bUser=await User.findOne({email:emailB}).orFail();
   const a=await Organization.findOne({ownerId:aUser._id}).orFail(),b=await Organization.findOne({ownerId:bUser._id}).orFail();
   const aId=String(a._id),bId=String(b._id);
-  const terms={planId:"",name:"Standard",monthly:"999.99",yearly:"9999.99",trialDays:"14",siteLimit:"5",userLimit:"10",features:["sites","ledger"]};
+  const terms={planId:"",name:"Standard",monthly:"999.99",yearly:"9999.99",trialDays:"14",siteLimit:"5",userLimit:"10",features:["sites","ledger","workers"]};
   expect(await savePlan("",form({...terms,monthly:"1.001"}))).toBe("billing_invalid");
   expect(await SubscriptionPlan.countDocuments()).toBe(0);
   expect(await savePlan("",form(terms))).toBe("plan_saved");
@@ -493,6 +496,104 @@ describe("Phase 4 actual company/client/site masters",()=>{
   }
   expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
   console.log("PASS cross-company client links, assigned staff authorization and corruption detection/restoration");
+  state.jar.clear();
+ });
+});
+
+describe("Phase 5 actual worker, trade and contractor masters",()=>{
+ it("persists precise rate and opening balance, respects plan, validates links and prevents unauthorized transfer or archival",async()=>{
+  delete process.env.EMAIL_AUTH_ENABLED;
+  const aUser=await User.findOne({email:emailA}).orFail(),bUser=await User.findOne({email:emailB}).orFail(),staff=await User.findOne({email:emailStaff}).orFail();
+  const a=await Organization.findOne({ownerId:aUser._id}).orFail(),b=await Organization.findOne({ownerId:bUser._id}).orFail();
+  const aId=String(a._id),bId=String(b._id);
+  const a2=await Site.findOne({organizationId:aId,name:"QA Site A2"}).orFail(),a3=await Site.findOne({organizationId:aId,name:"QA Site A3"}).orFail(),b1=await Site.findOne({organizationId:bId,name:"QA Assigned Site B1"}).orFail(),b2=await Site.findOne({organizationId:bId,name:"QA Hidden Site B2"}).orFail();
+  const loginAs=async(email:string,password=pw)=>{state.jar.clear();await redirectTo(login("",form({email,password})),"/workspace");};
+  await loginAs(emailA);
+  const tradeForm={organizationId:aId,recordId:"",revision:"0",name:"QA Scaffolding"},contractForm={organizationId:aId,recordId:"",revision:"0",name:"QA Contractor A",phone:"9876543210",contactPerson:"QA Supervisor",notes:"QA"};
+  expect(await saveTrade("",form({...tradeForm,name:"Mason"}))).toBe("master_invalid");
+  expect(await saveContractor("",form({...contractForm,phone:"123"}))).toBe("invalid_mobile");
+  // Exercise a real current plan without the workers feature; restore the isolated fixture before other tests.
+  const now=new Date(),period=await SubscriptionPeriod.findOne({organizationId:aId,startsAt:{$lte:now},endsAt:{$gt:now}}).orFail();
+  try{
+   await SubscriptionPeriod.collection.updateOne({_id:period._id},{$set:{"plan.features":["sites","ledger"]}});
+   expect(await saveTrade("",form(tradeForm))).toBe("worker_feature_unavailable");
+   expect(await WorkerTrade.countDocuments({organizationId:aId})).toBe(0);
+  }finally{await SubscriptionPeriod.collection.updateOne({_id:period._id},{$set:{"plan.features":period.plan.features}});}
+  expect(await saveTrade("",form(tradeForm))).toBe("trade_saved");
+  expect(await saveTrade("",form({...tradeForm,name:" qa  SCAFFOLDING "}))).toBe("master_duplicate");
+  expect(await saveContractor("",form(contractForm))).toBe("contractor_saved");
+  expect(await saveContractor("",form({...contractForm,name:"qa contractor a"}))).toBe("master_duplicate");
+  const tradeA=await WorkerTrade.findOne({organizationId:aId}).orFail(),contractA=await Contractor.findOne({organizationId:aId}).orFail();
+  const workerForm={organizationId:aId,recordId:"",revision:"0",creationKey:randomUUID(),name:"QA Worker A",phone:"9876543210",trade:String(tradeA._id),siteId:String(a2._id),contractorId:String(contractA._id),dailyRate:"750.25",otRate:"",openingBalance:"-125.60",joinedOn:"2024-02-29",notes:"QA private worker note"};
+  expect(await saveWorker("",form({...workerForm,openingBalance:"2.001"}))).toBe("invalid_opening_balance");
+  expect(await saveWorker("",form({...workerForm,siteId:String(b1._id)}))).toBe("worker_site_unavailable");
+  expect(await saveWorker("",form({...workerForm,organizationId:bId}))).toBe("no_access");
+  expect(await Worker.countDocuments({organizationId:aId})).toBe(0);
+  const concurrent=await Promise.all([saveWorker("",form(workerForm)),saveWorker("",form(workerForm))]);
+  expect(concurrent.sort()).toEqual(["worker_already_saved","worker_saved"].sort());
+  const wA=await Worker.findOne({organizationId:aId}).orFail();
+  expect(wA.dailyRatePaise).toBe(75025);expect(wA.otRatePaise).toBe(9400);expect(wA.openingBalancePaise).toBe(-12560);
+  expect(String(wA.tradeId)).toBe(String(tradeA._id));expect(String(wA.contractorId)).toBe(String(contractA._id));
+  const edit={...workerForm,recordId:String(wA._id),revision:"1",dailyRate:"800.04",otRate:"0"};
+  expect(await saveWorker("",form(edit))).toBe("worker_saved");
+  expect(await saveWorker("",form(edit))).toBe("master_conflict");
+  expect((await Worker.findById(wA._id))?.otRatePaise).toBe(0);
+  const archiveSite={organizationId:aId,recordId:String(a2._id),revision:String(a2.revision),archived:"true"};
+  expect(await setSiteArchived("",form(archiveSite))).toBe("site_has_active_workers");
+  const archiveTrade={organizationId:aId,recordId:String(tradeA._id),revision:"1",archived:"true"},archiveContract={organizationId:aId,recordId:String(contractA._id),revision:"1",archived:"true"};
+  expect(await setTradeArchived("",form(archiveTrade))).toBe("trade_saved");
+  expect(await setContractorArchived("",form(archiveContract))).toBe("contractor_saved");
+  expect(await saveWorker("",form({...workerForm,creationKey:randomUUID()}))).toBe("trade_unavailable");
+  expect(await saveWorker("",form({...workerForm,creationKey:randomUUID(),trade:"helper"}))).toBe("contractor_unavailable");
+  expect(await saveWorker("",form({...edit,revision:"2",siteId:String(a3._id)}))).toBe("worker_saved");
+  expect(await setSiteArchived("",form(archiveSite))).toBe("site_saved");
+  expect(await setTradeArchived("",form({...archiveTrade,revision:"2",archived:"false"}))).toBe("trade_saved");
+  expect(await setContractorArchived("",form({...archiveContract,revision:"2",archived:"false"}))).toBe("contractor_saved");
+  expect(await setWorkerActive("",form({organizationId:aId,recordId:String(wA._id),siteId:String(a3._id),revision:"3",active:"false"}))).toBe("worker_saved");
+  expect(await setSiteArchived("",form({organizationId:aId,recordId:String(a3._id),revision:String(a3.revision),archived:"true"}))).toBe("site_saved");
+  expect(await setWorkerActive("",form({organizationId:aId,recordId:String(wA._id),siteId:String(a3._id),revision:"4",active:"true"}))).toBe("worker_site_unavailable");
+  expect(await saveWorker("",form({...edit,revision:"4",siteId:String((await Site.findOne({organizationId:aId,archived:false}).orFail())._id)}))).toBe("worker_saved");
+  const inactive=await Worker.findById(wA._id).orFail();
+  expect(await setWorkerActive("",form({organizationId:aId,recordId:String(wA._id),siteId:String(inactive.siteId),revision:"5",active:"true"}))).toBe("worker_saved");
+  expect(await Worker.countDocuments({organizationId:aId})).toBe(1);
+  expect(await Audit.countDocuments({organizationId:aId,entityId:wA._id,action:/^worker\./})).toBe(6);
+  expect(JSON.stringify(await Audit.find({entityId:wA._id}).lean())).not.toContain("9876543210");
+  console.log("PASS worker exact paise, OT default, idempotent create, stale edits, plan flag, archival/reactivation and retained links");
+
+  await loginAs(emailB);
+  expect(await saveTrade("",form({...tradeForm,organizationId:bId}))).toBe("trade_saved");
+  expect(await saveContractor("",form({...contractForm,organizationId:bId,name:"QA Contractor B"}))).toBe("contractor_saved");
+  const tradeB=await WorkerTrade.findOne({organizationId:bId}).orFail(),contractB=await Contractor.findOne({organizationId:bId}).orFail();
+  const formB={...workerForm,organizationId:bId,recordId:"",revision:"0",creationKey:randomUUID(),name:"QA Visible Worker B1",siteId:String(b1._id),trade:String(tradeB._id),contractorId:String(contractB._id)};
+  expect(await saveWorker("",form({...formB,trade:String(tradeA._id)}))).toBe("trade_unavailable");
+  expect(await saveWorker("",form({...formB,contractorId:String(contractA._id)}))).toBe("contractor_unavailable");
+  expect(await saveWorker("",form(formB))).toBe("worker_saved");
+  expect(await saveWorker("",form({...formB,creationKey:randomUUID(),siteId:String(b2._id),name:"QA Hidden Worker B2",trade:"mason",contractorId:""}))).toBe("worker_saved");
+  const wB1=await Worker.findOne({organizationId:bId,name:formB.name}).orFail(),wB2=await Worker.findOne({organizationId:bId,name:"QA Hidden Worker B2"}).orFail();
+  const member=await Membership.findOne({organizationId:bId,userId:staff._id}).orFail();
+  expect(await saveRole("",form({organizationId:bId,roleId:String(member.roleId),name:"Supervisor",permissions:["sites.view","sites.update","sites.create","sites.archive","clients.view","clients.update","workers.view","workers.create","workers.update"]}))).toBe("role_saved");
+  await loginAs(emailStaff,"integration-new-password-456");
+  const ctx=await requireTenant();
+  expect(canListWorkers(ctx)).toBe(true);
+  expect((await Worker.find(workerScope(ctx)).lean()).map(w=>String(w._id))).toEqual([String(wB1._id)]);
+  expect(await saveTrade("",form({...tradeForm,organizationId:bId,name:"Unauthorized Trade"}))).toBe("no_access");
+  expect(await saveContractor("",form({...contractForm,organizationId:bId,name:"Unauthorized Contractor"}))).toBe("no_access");
+  expect(await saveWorker("",form({...formB,creationKey:randomUUID(),siteId:String(b2._id),contractorId:""}))).toBe("no_access");
+  const editB={...formB,recordId:String(wB1._id),revision:"1"};
+  expect(await saveWorker("",form({...editB,siteId:String(b2._id)}))).toBe("no_access");
+  expect(await saveWorker("",form({...editB,recordId:String(wB2._id),creationKey:wB2.creationKey,contractorId:""}))).toBe("no_access");
+  expect(await saveWorker("",form({...editB,contractorId:""}))).toBe("no_access");
+  expect(await saveWorker("",form({...editB,notes:"Scoped update accepted"}))).toBe("worker_saved");
+  expect(await setWorkerActive("",form({organizationId:bId,recordId:String(wB2._id),siteId:String(b2._id),revision:"1",active:"false"}))).toBe("no_access");
+  // Directly corrupt test data to prove the relation checker detects cross-tenant references.
+  try{
+   await Worker.collection.updateOne({_id:wB1._id},{$set:{siteId:a2._id,tradeId:tradeA._id,contractorId:contractA._id}});
+   const rel=await checkRelationships(mongoose.connection.db!);
+   expect(rel["workers.siteId_same_tenant"]).toBe(1);expect(rel["workers.tradeId_same_tenant"]).toBe(1);expect(rel["workers.contractorId_same_tenant"]).toBe(1);
+   expect(rel["workers.active_on_archived_site"]).toBe(1);
+  }finally{await Worker.collection.updateOne({_id:wB1._id},{$set:{siteId:b1._id,tradeId:tradeB._id,contractorId:contractB._id}});}
+  expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
+  console.log("PASS worker transfer boundaries, cross-tenant site/trade/contractor references, private directory access and integrity corruption detection");
   state.jar.clear();
  });
 });

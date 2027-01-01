@@ -14,6 +14,10 @@ const references = [
   ["company_profiles","organizationId","organizations"],["company_profiles","updatedBy","users"],
   ["clients","organizationId","organizations"],["clients","createdBy","users"],["clients","updatedBy","users"],
   ["sites","organizationId","organizations"],["sites","clientId","clients",true],["sites","createdBy","users"],["sites","updatedBy","users"],
+  ["worker_trades","organizationId","organizations"],["worker_trades","createdBy","users"],["worker_trades","updatedBy","users"],
+  ["contractors","organizationId","organizations"],["contractors","createdBy","users"],["contractors","updatedBy","users"],
+  ["workers","organizationId","organizations"],["workers","createdBy","users"],["workers","updatedBy","users"],
+  ["workers","siteId","sites"],["workers","tradeId","worker_trades",true],["workers","contractorId","contractors",true],
   ["subscription_periods","organizationId","organizations"], ["subscription_periods","plan.planId","subscription_plans"], ["subscription_periods","createdBy","users"], ["subscription_periods","paymentId","subscription_payments",true],
 ];
 
@@ -93,5 +97,23 @@ export async function checkRelationships(db) {
     {$match:{related:{$size:0}}},{$count:"violations"}
   ]).toArray();
   results["organization_members.assigned_site_same_tenant"]=siteAssignments?.violations??0;
+  for(const [field,target,optional] of [["siteId","sites",false],["tradeId","worker_trades",true],["contractorId","contractors",true]]){
+    const [row]=await db.collection("workers").aggregate([
+      ...(optional?[{$match:{[field]:{$exists:true,$ne:null}}}]:[]),
+      {$lookup:{from:target,let:{id:"$"+field,org:"$organizationId"},pipeline:[{$match:{$expr:{$and:[{$eq:["$_id","$$id"]},{$eq:["$organizationId","$$org"]}]}}}],as:"related"}},
+      {$match:{related:{$size:0}}},{$count:"violations"}
+    ]).toArray();
+    results["workers."+field+"_same_tenant"]=row?.violations??0;
+  }
+  const [activeSite]=await db.collection("workers").aggregate([
+    {$match:{active:true}},
+    {$lookup:{from:"sites",localField:"siteId",foreignField:"_id",as:"site"}},
+    {$match:{"site.archived":true}},{$count:"violations"}
+  ]).toArray();
+  results["workers.active_on_archived_site"]=activeSite?.violations??0;
+  const [tradePair]=await db.collection("workers").aggregate([
+    {$match:{$expr:{$ne:[{$eq:["$tradeCode","custom"]},{$ne:[{$ifNull:["$tradeId",null]},null]}]}}},{$count:"violations"}
+  ]).toArray();
+  results["workers.valid_trade_pair"]=tradePair?.violations??0;
   return results;
 }

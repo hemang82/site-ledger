@@ -2,6 +2,7 @@ import "server-only";
 import mongoose from "mongoose";
 import { databaseConfig } from "./database-config.mjs";
 import {ensureAuthIndexes} from "../modules/auth/models";
+import {ensureLaborIndexes} from "../modules/labor/models";
 import {ensureMasterIndexes} from "../modules/masters/models";
 import {ensureBillingIndexes} from "../modules/billing/models";
 import {ensurePlatformIndexes} from "../modules/platform/models";
@@ -21,7 +22,7 @@ export async function connectDB() {
         await mongoose.connect(uri,{dbName,serverSelectionTimeoutMS:5000,maxPoolSize:10,autoCreate:false,autoIndex:false});
       }
       if (mongoose.connection.name !== dbName) throw new Error("Connected database does not match configuration");
-      await Promise.all([ensureAuthIndexes(),ensurePlatformIndexes(),ensureBillingIndexes(),ensureMasterIndexes()]);
+      await Promise.all([ensureAuthIndexes(),ensurePlatformIndexes(),ensureBillingIndexes(),ensureMasterIndexes(),ensureLaborIndexes()]);
       initializedDb=mongoose.connection.db;
       return mongoose;
     })().finally(()=>{connecting=undefined;});
