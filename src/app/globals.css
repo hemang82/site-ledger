@@ -100,3 +100,11 @@ select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .workspace-banner h2{overflow-wrap:anywhere}
 .workspace-banner>div{min-width:0}
 @media(prefers-reduced-motion:reduce){.button{transition:none}}
+
+/* Phase 3 billing: card and list layouts avoid horizontal table overflow on mobile. */
+.billing-price{display:grid;gap:3px;padding:14px;border-radius:10px;background:var(--primary-soft);color:var(--primary-hover)}
+.billing-price strong{font-size:1.45rem;line-height:1.25;overflow-wrap:anywhere}
+.billing-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.billing-row>.state-chip{flex-shrink:0}
+.payment-review{border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:800px){.mobile-nav a{min-width:0;overflow-wrap:anywhere;line-height:1.2;padding:0 2px}.mobile-nav{gap:3px}.billing-row{flex-wrap:wrap}}
