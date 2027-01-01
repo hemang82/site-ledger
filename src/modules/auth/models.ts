@@ -18,6 +18,7 @@ const userSchema=new Schema({
 const organizationSchema=new Schema({
   name:nameField(120),ownerId:{type:oid,ref:"User",required:true,unique:true},
   status:{type:String,enum:["pending","active","suspended"],default:"pending"},
+  billingRevision:{...positiveInteger,default:0},
   registrationSource:{type:String,enum:["self","admin"],default:"self"},createdBy:{type:oid,ref:"User"},
 },{timestamps:true});
 const roleSchema=new Schema({

@@ -9,6 +9,9 @@ const references = [
   ["invitations", "organizationId", "organizations"], ["invitations", "roleId", "roles"], ["invitations", "invitedBy", "users"],
   ["audit_logs", "organizationId", "organizations"], ["audit_logs", "actorId", "users"],
   ["owner_invitations", "invitedBy", "users"], ["platform_audit_logs", "actorId", "users"],
+  ["subscription_plans","createdBy","users"],
+  ["subscription_payments","organizationId","organizations"], ["subscription_payments","plan.planId","subscription_plans"], ["subscription_payments","submittedBy","users"], ["subscription_payments","reviewedBy","users",true],
+  ["subscription_periods","organizationId","organizations"], ["subscription_periods","plan.planId","subscription_plans"], ["subscription_periods","createdBy","users"], ["subscription_periods","paymentId","subscription_payments",true],
 ];
 
 /** @param {import("mongoose").mongo.Db} db */
@@ -56,5 +59,24 @@ export async function checkRelationships(db) {
     { $match: { "user.platformRole": "super_admin" } }, { $count: "violations" },
   ]).toArray();
   results["organization_members.no_platform_admin"] = platformMembers?.violations ?? 0;
+  const [paidPeriods] = await db.collection("subscription_periods").aggregate([
+    {$match:{kind:"paid"}},
+    {$lookup:{from:"subscription_payments",let:{id:"$paymentId",org:"$organizationId",plan:"$plan",cycle:"$cycle"},pipeline:[
+      {$match:{status:"approved",$expr:{$and:[{$eq:["$_id","$$id"]},{$eq:["$organizationId","$$org"]},{$eq:["$plan","$$plan"]},{$eq:["$cycle","$$cycle"]}]}}},
+    ],as:"related"}},
+    {$match:{related:{$size:0}}},{$count:"violations"},
+  ]).toArray();
+  results["subscription_periods.approved_same_company_payment"]=paidPeriods?.violations??0;
+  const [paymentPeriods] = await db.collection("subscription_payments").aggregate([
+    {$lookup:{from:"subscription_periods",localField:"_id",foreignField:"paymentId",as:"periods"}},
+    {$match:{$expr:{$ne:[{$size:"$periods"},{$cond:[{$eq:["$status","approved"]},1,0]}]}}},
+    {$count:"violations"},
+  ]).toArray();
+  results["subscription_payments.approval_period_count"]=paymentPeriods?.violations??0;
+  const [overlap]=await db.collection("subscription_periods").aggregate([
+    {$setWindowFields:{partitionBy:"$organizationId",sortBy:{startsAt:1,_id:1},output:{previousEnd:{$max:"$endsAt",window:{documents:["unbounded",-1]}}}}},
+    {$match:{$expr:{$or:[{$gte:["$startsAt","$endsAt"]},{$gt:["$previousEnd","$startsAt"]}]}}},{$count:"violations"},
+  ]).toArray();
+  results["subscription_periods.nonoverlap"]=overlap?.violations??0;
   return results;
 }
