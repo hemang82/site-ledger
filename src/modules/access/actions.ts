@@ -6,6 +6,7 @@ import {Role,Audit} from "@/modules/auth/models";
 import {connectDB} from "@/lib/db";
 import {delegablePermissions} from "./policy";
 import {nameSchema} from "@/modules/auth/validation";
+import {lockMasterOrg} from "../masters/access";
 import {mayManage} from "./management";
 export async function saveRole(_:string,form:FormData):Promise<string>{
  const ctx=await requireTenant();
@@ -15,6 +16,8 @@ export async function saveRole(_:string,form:FormData):Promise<string>{
  try{
    const db=await connectDB();
    await db.connection.transaction(async session=>{
+     const org=await lockMasterOrg(ctx.organization._id,session);
+     if(String(org.ownerId)!==String(ctx.user._id))throw new Error("Owner changed");
      const values={name:result.data.name,permissions:[...new Set(result.data.permissions)]};
      const role=result.data.roleId?await Role.findOneAndUpdate({_id:result.data.roleId,organizationId:ctx.organization._id,active:true},{$set:values},{session,new:true,runValidators:true}):(await Role.create([{organizationId:ctx.organization._id,...values}],{session}))[0];
      if(!role)throw new Error("Role not found");

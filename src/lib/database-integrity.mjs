@@ -11,6 +11,9 @@ const references = [
   ["owner_invitations", "invitedBy", "users"], ["platform_audit_logs", "actorId", "users"],
   ["subscription_plans","createdBy","users"],
   ["subscription_payments","organizationId","organizations"], ["subscription_payments","plan.planId","subscription_plans"], ["subscription_payments","submittedBy","users"], ["subscription_payments","reviewedBy","users",true],
+  ["company_profiles","organizationId","organizations"],["company_profiles","updatedBy","users"],
+  ["clients","organizationId","organizations"],["clients","createdBy","users"],["clients","updatedBy","users"],
+  ["sites","organizationId","organizations"],["sites","clientId","clients",true],["sites","createdBy","users"],["sites","updatedBy","users"],
   ["subscription_periods","organizationId","organizations"], ["subscription_periods","plan.planId","subscription_plans"], ["subscription_periods","createdBy","users"], ["subscription_periods","paymentId","subscription_payments",true],
 ];
 
@@ -78,5 +81,17 @@ export async function checkRelationships(db) {
     {$match:{$expr:{$or:[{$gte:["$startsAt","$endsAt"]},{$gt:["$previousEnd","$startsAt"]}]}}},{$count:"violations"},
   ]).toArray();
   results["subscription_periods.nonoverlap"]=overlap?.violations??0;
+  const [siteClients]=await db.collection("sites").aggregate([
+    {$match:{clientId:{$exists:true,$ne:null}}},
+    {$lookup:{from:"clients",let:{id:"$clientId",org:"$organizationId"},pipeline:[{$match:{$expr:{$and:[{$eq:["$_id","$$id"]},{$eq:["$organizationId","$$org"]}]}}}],as:"related"}},
+    {$match:{related:{$size:0}}},{$count:"violations"}
+  ]).toArray();
+  results["sites.client_same_tenant"]=siteClients?.violations??0;
+  const [siteAssignments]=await db.collection("organization_members").aggregate([
+    {$unwind:"$assignedSiteIds"},
+    {$lookup:{from:"sites",let:{id:"$assignedSiteIds",org:"$organizationId"},pipeline:[{$match:{$expr:{$and:[{$eq:["$_id","$$id"]},{$eq:["$organizationId","$$org"]}]}}}],as:"related"}},
+    {$match:{related:{$size:0}}},{$count:"violations"}
+  ]).toArray();
+  results["organization_members.assigned_site_same_tenant"]=siteAssignments?.violations??0;
   return results;
 }

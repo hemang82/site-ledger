@@ -18,7 +18,7 @@ const userSchema=new Schema({
 const organizationSchema=new Schema({
   name:nameField(120),ownerId:{type:oid,ref:"User",required:true,unique:true},
   status:{type:String,enum:["pending","active","suspended"],default:"pending"},
-  billingRevision:{...positiveInteger,default:0},
+  billingRevision:{...positiveInteger,default:0},masterRevision:{...positiveInteger,default:0},
   registrationSource:{type:String,enum:["self","admin"],default:"self"},createdBy:{type:oid,ref:"User"},
 },{timestamps:true});
 const roleSchema=new Schema({
@@ -30,7 +30,7 @@ const membershipSchema=new Schema({
   organizationId:{type:oid,ref:"Organization",required:true},userId:{type:oid,ref:"User",required:true},
   roleId:{type:oid,ref:"Role"},status:{type:String,enum:["active","inactive"],default:"active"},
   siteAccess:{type:String,enum:["all","assigned"],default:"assigned"},
-  assignedSiteIds:{type:[oid],default:[]}
+  assignedSiteIds:{type:[{type:oid,ref:"Site"}],default:[],validate:(values:unknown[])=>values.length<=5000&&new Set(values.map(String)).size===values.length}
 },{timestamps:true});
 membershipSchema.index({organizationId:1,userId:1},{unique:true});
 membershipSchema.index({userId:1,status:1});
