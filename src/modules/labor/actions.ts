@@ -7,11 +7,12 @@ import {requireTenant,hasPermission} from "../auth/session";
 import {authorizeMaster,MasterError,type TenantContext} from "../masters/access";
 import {Site} from "../masters/models";
 import {nameKey} from "../masters/policy";
+import {Attendance} from "../attendance/models";
 import {Contractor,WorkerTrade,Worker} from "./models";
 import {contractorInput,tradeInput,directoryStatusInput,workerInput,workerStatusInput} from "./policy";
 import {enforceWorkerFeature} from "./access";
 
-function refresh(){for(const p of ["/workspace","/workspace/workers","/workspace/contractors","/workspace/trades","/workspace/sites"])revalidatePath(p);}
+function refresh(){for(const p of ["/workspace","/workspace/workers","/workspace/contractors","/workspace/trades","/workspace/sites","/workspace/attendance"])revalidatePath(p);}
 function result(error:unknown){
  if(error instanceof MasterError)return error.message;
  if(typeof error==="object"&&error!==null&&"code" in error&&error.code===11000)return "master_duplicate";
@@ -37,6 +38,11 @@ export async function saveWorker(_:string,form:FormData):Promise<string>{
    const all=auth.owner||auth.member.siteAccess==="all";
    if(existing&&!all&&!auth.member.assignedSiteIds.some(id=>String(id)===String(existing.siteId)))throw new MasterError("no_access");
    if(existing&&existing.creationKey!==p.creationKey)throw new MasterError("master_conflict");
+   if(existing){
+    const first=await Attendance.findOne({organizationId:p.organizationId,workerId:existing._id}).select("date").sort({date:1}).session(session).lean();
+    if(first&&p.openingBalance!==existing.openingBalancePaise)throw new MasterError("worker_opening_locked");
+    if(first&&p.joinedOn>first.date)throw new MasterError("worker_joined_after_attendance");
+   }
    if(!p.recordId&&await Worker.exists({organizationId:p.organizationId,creationKey:p.creationKey}).session(session))throw new MasterError("worker_already_saved");
    const site=await Site.findOne({_id:p.siteId,organizationId:p.organizationId}).session(session);
    if(!site||site.archived&&(!existing||existing.active||String(existing.siteId)!==p.siteId))throw new MasterError("worker_site_unavailable");

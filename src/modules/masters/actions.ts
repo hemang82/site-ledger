@@ -10,7 +10,7 @@ import {profileInput,clientInput,siteInput,archiveInput,nameKey} from "./policy"
 import {companyDataKey,encryptAccount} from "./secret";
 import {authorizeMaster,enforceSiteCapacity,MasterError,type TenantContext} from "./access";
 function refresh(){
- for(const path of ["/workspace","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers"])revalidatePath(path);
+ for(const path of ["/workspace","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/attendance"])revalidatePath(path);
 }
 function result(error:unknown){
  if(error instanceof MasterError)return error.message;

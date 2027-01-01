@@ -17,6 +17,7 @@ const references = [
   ["worker_trades","organizationId","organizations"],["worker_trades","createdBy","users"],["worker_trades","updatedBy","users"],
   ["contractors","organizationId","organizations"],["contractors","createdBy","users"],["contractors","updatedBy","users"],
   ["workers","organizationId","organizations"],["workers","createdBy","users"],["workers","updatedBy","users"],
+  ["attendance","organizationId","organizations"],["attendance","workerId","workers"],["attendance","siteId","sites"],["attendance","createdBy","users"],["attendance","updatedBy","users"],
   ["workers","siteId","sites"],["workers","tradeId","worker_trades",true],["workers","contractorId","contractors",true],
   ["subscription_periods","organizationId","organizations"], ["subscription_periods","plan.planId","subscription_plans"], ["subscription_periods","createdBy","users"], ["subscription_periods","paymentId","subscription_payments",true],
 ];
@@ -115,5 +116,22 @@ export async function checkRelationships(db) {
     {$match:{$expr:{$ne:[{$eq:["$tradeCode","custom"]},{$ne:[{$ifNull:["$tradeId",null]},null]}]}}},{$count:"violations"}
   ]).toArray();
   results["workers.valid_trade_pair"]=tradePair?.violations??0;
+  for(const [field,target] of [["siteId","sites"],["workerId","workers"]]){
+    const [row]=await db.collection("attendance").aggregate([
+      {$lookup:{from:target,let:{id:"$"+field,org:"$organizationId"},pipeline:[{$match:{$expr:{$and:[{$eq:["$_id","$$id"]},{$eq:["$organizationId","$$org"]}]}}}],as:"related"}},
+      {$match:{related:{$size:0}}},{$count:"violations"}
+    ]).toArray();
+    results["attendance."+field+"_same_tenant"]=row?.violations??0;
+  }
+  const [duplicates]=await db.collection("attendance").aggregate([
+    {$group:{_id:{org:"$organizationId",worker:"$workerId",date:"$date"},count:{$sum:1}}},
+    {$match:{count:{$gt:1}}},{$count:"violations"}
+  ]).toArray();
+  results["attendance.unique_worker_day"]=duplicates?.violations??0;
+  const [badWages]=await db.collection("attendance").aggregate([
+    {$match:{$expr:{$ne:["$wagePaise",{$floor:{$divide:[{$add:[{$multiply:[{$switch:{branches:[{case:{$eq:["$status","P"]},then:2},{case:{$eq:["$status","H"]},then:1}],default:0}},"$rateSnapshotPaise"]},{$multiply:["$otHalfHours","$otRateSnapshotPaise"]},1]},2]}}]}}},
+    {$count:"violations"}
+  ]).toArray();
+  results["attendance.calculated_wage"]=badWages?.violations??0;
   return results;
 }
