@@ -3,7 +3,7 @@ import {spawn} from "node:child_process";
 import {setTimeout as delay} from "node:timers/promises";
 const port=process.env.SMOKE_PORT||"4321";
 const origin="http://127.0.0.1:"+port;
-const child=spawn(process.execPath,["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",port],{stdio:"inherit",env:{...process.env,NEXT_TELEMETRY_DISABLED:"1"}});
+const child=spawn(process.execPath,["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",port],{stdio:"inherit",env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",EMAIL_AUTH_ENABLED:"false"}});
 try {
   let ready=false;
   for(let i=0;i<40;i++){
@@ -12,9 +12,16 @@ try {
     await delay(250);
   }
   assert(ready,"Server did not become ready");
-  for(const path of ["/","/login","/register","/forgot-password","/reset-password","/accept-invite","/accept-company","/admin/login","/preview","/manifest.webmanifest","/api/health"]){
+  for(const path of ["/","/login","/register","/admin/login","/preview","/manifest.webmanifest","/api/health"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,200,path);
   }
+  for(const path of ["/forgot-password","/reset-password","/verify","/accept-invite","/accept-company"]){
+    const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
+  }
+  const login=await (await fetch(origin+"/login?registered=1")).text();
+  assert.match(login,/Account created successfully/);
+  assert.doesNotMatch(login,/<a[^>]*href="\/forgot-password"/);
+  assert.doesNotMatch(login,/<summary[^>]*>Resend verification<\/summary>/);
   for(const path of ["/workspace","/workspace/roles","/workspace/team"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
   }

@@ -7,6 +7,7 @@ import {loginSchema,registerSchema,emailSchema} from "./validation";
 import {startSession,endSession} from "./session";
 import {limit} from "./throttle";
 import {mailConfigured,sendVerification} from "./mail";
+import {emailAuthEnabled,accountMaySignIn} from "./email-policy";
 const dummy="scrypt-v1:"+"0".repeat(32)+":"+"0".repeat(128);
 async function issueVerification(userId:string,email:string){
   const raw=newToken();
@@ -16,30 +17,32 @@ async function issueVerification(userId:string,email:string){
 export async function register(_:string,form:FormData):Promise<string>{
   const parsed=registerSchema.safeParse(Object.fromEntries(form));
   if(!parsed.success)return "invalid_registration";
-  if(!mailConfigured())return "setup_required";
+  const emailEnabled=emailAuthEnabled();
+  if(emailEnabled&&!mailConfigured())return "setup_required";
   const {name,email,password,company}=parsed.data;
   try{
     const db=await connectDB();
     await ensureAuthIndexes();
     if(!await limit("registration","global",100)||!await limit("registration",email,3))return "too_many";
     const existing=await User.findOne({email}).lean();
-    if(existing)return "check_email";
+    if(existing)return emailEnabled?"check_email":"account_exists";
     const passwordHash=await hashPassword(password);
-    const raw=newToken();
+    const raw=emailEnabled?newToken():null;
     await db.connection.transaction(async session=>{
       const [user]=await User.create([{name,email,passwordHash}],{session});
       const [org]=await Organization.create([{name:company,ownerId:user._id}],{session});
       await Membership.create([{organizationId:org._id,userId:user._id,siteAccess:"all"}],{session});
-      await Verification.create([{userId:user._id,tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+3600000)}],{session});
+      if(raw)await Verification.create([{userId:user._id,tokenHash:digestToken(raw),expiresAt:new Date(Date.now()+3600000)}],{session});
     });
-    await sendVerification(email,raw);
-    return "check_email";
+    if(raw){await sendVerification(email,raw);return "check_email";}
   }catch(error){
-    if(typeof error==="object"&&error!==null&&"code" in error&&error.code===11000)return "check_email";
+    if(typeof error==="object"&&error!==null&&"code" in error&&error.code===11000)return emailEnabled?"check_email":"account_exists";
     return "unavailable";
   }
+  redirect("/login?registered=1");
 }
 export async function resendVerification(_:string,form:FormData):Promise<string>{
+  if(!emailAuthEnabled())return "email_paused";
   const parsed=emailSchema.safeParse(form.get("email"));
   if(!parsed.success)return "invalid_login";
   if(!mailConfigured())return "setup_required";
@@ -52,6 +55,7 @@ export async function resendVerification(_:string,form:FormData):Promise<string>
   }catch{return "unavailable";}
 }
 export async function verifyEmail(_:string,form:FormData):Promise<string>{
+  if(!emailAuthEnabled())return "email_paused";
   const raw=form.get("token");
   const password=form.get("password");
   if(typeof raw!=="string"||! /^[A-Za-z0-9_-]{43}$/.test(raw)||typeof password!=="string"||password.length<1||password.length>128)return "invalid_token";
@@ -81,7 +85,7 @@ export async function login(_:string,form:FormData):Promise<string>{
     if(!await limit("login","global",300)||!await limit("login",email,10))return "too_many";
     const user=await User.findOne({email}).select("+passwordHash");
     const valid=await verifyPassword(password,user?.passwordHash??dummy);
-    if(!valid||!user||!user.verifiedAt||user.status!=="active"||user.platformRole==="super_admin")return "invalid_login";
+    if(!valid||!user||user.platformRole!=="user"||!accountMaySignIn(user,emailAuthEnabled()))return "invalid_login";
     await startSession(String(user._id),user.authVersion??0);
   }catch{return "unavailable";}
   redirect("/workspace");

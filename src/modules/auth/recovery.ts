@@ -5,8 +5,10 @@ import {User,PasswordReset,Session,ensureAuthIndexes} from "./models";
 import {digestToken,newToken,hashPassword} from "./crypto";
 import {emailSchema,resetSchema} from "./validation";
 import {limit} from "./throttle";
+import {emailAuthEnabled} from "./email-policy";
 import {mailConfigured,sendAccountLink} from "./mail";
 export async function requestReset(_:string,form:FormData):Promise<string>{
+ if(!emailAuthEnabled())return "email_paused";
  const email=emailSchema.safeParse(form.get("email"));
  if(!email.success)return "invalid_login";
  if(!mailConfigured())return "setup_required";
@@ -23,6 +25,7 @@ export async function requestReset(_:string,form:FormData):Promise<string>{
  }catch{return "unavailable";}
 }
 export async function resetPassword(_:string,form:FormData):Promise<string>{
+ if(!emailAuthEnabled())return "email_paused";
  const parsed=resetSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success)return "invalid_reset";
  try{

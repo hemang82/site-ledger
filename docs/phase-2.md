@@ -1,5 +1,8 @@
 # Phase 2 — Authentication, multi-tenancy and access management
 
+**Current policy (1 January 2027):** client approved password-only registration/sign-in by default. The previously implemented email-based workflows below are paused and only available with explicit EMAIL_AUTH_ENABLED=true. See email-policy.md.
+
+
 ## Implemented increment
 - Responsive auth layout, workspace sidebar, mobile bottom navigation and a public, isolated read-only overview preview at /preview.
 - Password-reset request and one-use, 30-minute reset token digest. Update password and delete sessions together in MongoDB transaction; authentication version prevents old credentials racing a reset from creating usable sessions.

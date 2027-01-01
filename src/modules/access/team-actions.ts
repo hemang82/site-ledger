@@ -8,11 +8,13 @@ import {requireTenant,getViewer,startSession,TENANT_COOKIE} from "@/modules/auth
 import {Organization,Role,Membership,User,Invitation,Audit,ensureAuthIndexes} from "@/modules/auth/models";
 import {emailSchema,inviteAcceptanceSchema,objectIdSchema} from "@/modules/auth/validation";
 import {digestToken,newToken,hashPassword} from "@/modules/auth/crypto";
+import {emailAuthEnabled} from "@/modules/auth/email-policy";
 import {mailConfigured,sendAccountLink} from "@/modules/auth/mail";
 import {limit} from "@/modules/auth/throttle";
 import {mayManage,mayChangeMember,invitationIdentity} from "./management";
 const id=objectIdSchema;
 export async function inviteMember(_:string,form:FormData):Promise<string>{
+ if(!emailAuthEnabled())return "email_paused";
  const ctx=await requireTenant();
  if(!mayManage(ctx.owner,String(ctx.organization._id),form.get("organizationId")))return "no_access";
  const parsed=z.object({email:emailSchema,roleId:id}).safeParse(Object.fromEntries(form));
@@ -69,6 +71,7 @@ export async function updateMember(_:string,form:FormData):Promise<string>{
  revalidatePath("/workspace/team");return "team_saved";
 }
 export async function acceptInvitation(_:string,form:FormData):Promise<string>{
+ if(!emailAuthEnabled())return "email_paused";
  const parsed=inviteAcceptanceSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success)return "invalid_token";
  let target:{userId:string;organizationId:string;newUser:boolean}|null=null;

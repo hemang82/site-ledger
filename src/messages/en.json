@@ -23,7 +23,7 @@
   "logout": "Sign out",
   "pending": "Your company is registered. Subscription activation and business modules are not available yet.",
   "invalid_registration": "Check your details. Password must be 12–128 characters.",
-  "invalid_login": "Invalid credentials or account not verified.",
+  "invalid_login": "Invalid email or password, or account not available.",
   "setup_required": "Email service is not configured yet.",
   "too_many": "Too many attempts. Try again shortly.",
   "check_email": "If applicable, check your inbox for a verification link.",
@@ -115,5 +115,9 @@
   "accept_company": "Accept company invitation",
   "no_companies": "No companies registered yet.",
   "suspended": "Suspended",
-  "recent_100": "Showing up to 100 latest records."
+  "recent_100": "Showing up to 100 latest records.",
+  "registration_success": "Account created successfully. Sign in with your registered email and password.",
+  "account_exists": "Unable to create this account. If you already registered, please sign in.",
+  "email_paused": "Email-based verification, reset and invitations are currently disabled.",
+  "invites_paused": "Email invitations are currently paused. Existing team members and roles remain available."
 }

@@ -4,6 +4,7 @@ import {redirect} from "next/navigation";
 import {connectDB} from "@/lib/db";
 import {Session,User,Membership,Organization,Role} from "./models";
 import {digestToken,newToken} from "./crypto";
+import {emailAuthEnabled,accountMaySignIn} from "./email-policy";
 import {canAccess,type Permission} from "../access/policy";
 const COOKIE="siteledger_session";
 export const TENANT_COOKIE="siteledger_org";
@@ -31,8 +32,8 @@ export async function getViewer(){
   await connectDB();
   const session=await Session.findOne({tokenHash:digestToken(token),expiresAt:{$gt:new Date()}}).lean();
   if(!session)return null;
-  const user=await User.findOne({_id:session.userId,status:"active",verifiedAt:{$type:"date"}}).lean();
-  return user&&(user.authVersion??0)===(session.authVersion??0)&&(user.platformRole!=="super_admin"||session.adminMfa===true)?user:null;
+  const user=await User.findOne({_id:session.userId,status:"active"}).lean();
+  return user&&accountMaySignIn(user,emailAuthEnabled())&&(user.authVersion??0)===(session.authVersion??0)&&(user.platformRole!=="super_admin"||session.adminMfa===true)?user:null;
 }
 export async function requireTenant(organizationId?:string){
   const user=await getViewer();

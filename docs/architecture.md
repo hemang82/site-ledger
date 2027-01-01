@@ -1,5 +1,8 @@
 # SiteLedger architecture and delivery gates
 
+**Client decision (1 January 2027):** email verification/SMTP is off by default. Email is only a login identifier; email password reset and invitations are deferred. See email-policy.md.
+
+
 ## Confirmed decisions
 Multi-company paid SaaS; one company per owner; public and platform-admin registration; dynamically configurable roles and site scopes; admin-controlled trial; manual subscription payment with approval; expiry policy undecided; manual construction payment records only; responsive web plus PWA, online only; English and Gujarati. Use Next.js App Router, TypeScript, Mongoose and MongoDB replica-set transactions instead of the SRS's PostgreSQL design.
 

@@ -8,6 +8,7 @@ import {User,Organization,Membership,ensureAuthIndexes} from "@/modules/auth/mod
 import {OwnerInvite,PlatformAudit,ensurePlatformIndexes} from "./models";
 import {emailSchema,nameSchema,inviteAcceptanceSchema,objectIdSchema} from "@/modules/auth/validation";
 import {newToken,digestToken,hashPassword} from "@/modules/auth/crypto";
+import {emailAuthEnabled} from "@/modules/auth/email-policy";
 import {mailConfigured,sendAccountLink} from "@/modules/auth/mail";
 import {limit} from "@/modules/auth/throttle";
 import {getViewer,startSession,TENANT_COOKIE} from "@/modules/auth/session";
@@ -15,6 +16,7 @@ import {cookies} from "next/headers";
 const id=objectIdSchema;
 
 export async function inviteCompanyOwner(_:string,form:FormData):Promise<string>{
+ if(!emailAuthEnabled())return "email_paused";
  const admin=await requirePlatformAdmin();
  const parsed=z.object({email:emailSchema,company:nameSchema(120)}).safeParse(Object.fromEntries(form));
  if(!parsed.success)return "company_error";
@@ -48,6 +50,7 @@ export async function revokeOwnerInvite(_:string,form:FormData):Promise<string>{
  revalidatePath("/admin/companies");return "company_saved";
 }
 export async function acceptOwnerInvite(_:string,form:FormData):Promise<string>{
+ if(!emailAuthEnabled())return "email_paused";
  const parsed=inviteAcceptanceSchema.safeParse(Object.fromEntries(form));
  if(!parsed.success)return "invalid_token";
  try{

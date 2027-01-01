@@ -23,7 +23,7 @@ import {connectDB} from "@/lib/db";
 import {checkRelationships} from "@/lib/database-integrity.mjs";
 import {User,Organization,Membership,Role,Session,Verification,Invitation,Audit,ensureAuthIndexes} from "@/modules/auth/models";
 import {OwnerInvite,PlatformAudit,ensurePlatformIndexes} from "@/modules/platform/models";
-import {register,verifyEmail,login} from "@/modules/auth/actions";
+import {register,verifyEmail,login,resendVerification,logout} from "@/modules/auth/actions";
 import {requestReset,resetPassword} from "@/modules/auth/recovery";
 import {getViewer,requireTenant,hasPermission} from "@/modules/auth/session";
 import {saveRole} from "@/modules/access/actions";
@@ -85,7 +85,8 @@ beforeAll(async()=>{
 afterAll(async()=>{await mongoose.disconnect();});
 
 describe("Phase 2 actual server actions + real MongoDB",()=>{
- it("validates writes, transactions, unique indexes, tenant boundaries, MFA and relationships",async()=>{
+ it("validates writes, transactions, unique indexes, tenant boundaries, MFA and relationships (email opt-in)",async()=>{
+  process.env.EMAIL_AUTH_ENABLED="true";
   expect(await register("",form({name:"x",company:"x",email:"bad",password:"bad"}))).toBe("invalid_registration");
   expect(await User.countDocuments()).toBe(0);
   expect(await Organization.countDocuments()).toBe(0);
@@ -199,4 +200,66 @@ describe("Phase 2 actual server actions + real MongoDB",()=>{
   expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(value=>value===0)).toBe(true);
   console.log("PASS relationship integrity: all checks zero after synthetic corruption detection and restore");
  });
+ it("registers, logs in and reaches the correct workspace with all email features disabled",async()=>{
+  delete process.env.EMAIL_AUTH_ENABLED;
+  delete process.env.SMTP_URL;
+  delete process.env.MAIL_FROM;
+  state.jar.clear();
+  const emailsBefore=state.mail.size;
+  const usersBefore=await User.countDocuments(),orgsBefore=await Organization.countDocuments();
+  const testEmail="qa-no-mail@example.invalid";
+  const details={name:"Password Owner",company:"No Mail Company",email:testEmail,password:pw};
+  await redirectTo(register("",form(details)),"/login?registered=1");
+  const user=await User.findOne({email:testEmail}).orFail();
+  expect(user.verifiedAt).toBeFalsy();
+  const org=await Organization.findOne({ownerId:user._id}).orFail();
+  expect(await Membership.countDocuments({organizationId:org._id,userId:user._id,siteAccess:"all",status:"active"})).toBe(1);
+  expect(await Verification.countDocuments({userId:user._id})).toBe(0);
+  expect(state.mail.size).toBe(emailsBefore);
+  expect(await User.countDocuments()).toBe(usersBefore+1);
+  expect(await Organization.countDocuments()).toBe(orgsBefore+1);
+  expect(await register("",form({...details,email:testEmail.toUpperCase()}))).toBe("account_exists");
+  expect(await User.countDocuments()).toBe(usersBefore+1);
+  expect(await login("",form({email:testEmail,password:"wrong"}))).toBe("invalid_login");
+  await redirectTo(login("",form({email:testEmail,password:pw})),"/workspace");
+  expect((await getViewer())?.email).toBe(testEmail);
+  const ctx=await requireTenant();
+  expect(String(ctx.organization._id)).toBe(String(org._id));
+  expect(ctx.owner).toBe(true);
+  expect(hasPermission(ctx,"roles.manage")).toBe(true);
+  const other=await Organization.findOne({_id:{$ne:org._id}}).orFail();
+  await expect(requireTenant(String(other._id))).rejects.toThrow("REDIRECT /no-access");
+  await expect(requirePlatformAdmin()).rejects.toThrow("REDIRECT /no-access");
+  expect(await saveRole("",form({organizationId:String(org._id),roleId:"",name:"No Mail Role",permissions:["sites.view"]}))).toBe("role_created");
+  // Old links and email actions cannot be used while the feature is disabled.
+  const legacyToken="a".repeat(43);
+  await Verification.create({userId:user._id,tokenHash:digestToken(legacyToken),expiresAt:new Date(Date.now()+600000)});
+  expect(await resendVerification("",form({email:testEmail}))).toBe("email_paused");
+  expect(await verifyEmail("",form({token:legacyToken,password:pw}))).toBe("email_paused");
+  expect(await requestReset("",form({email:testEmail}))).toBe("email_paused");
+  expect(await resetPassword("",form({token:legacyToken,password:pw,confirm:pw}))).toBe("email_paused");
+  expect(await inviteMember("",form({organizationId:String(org._id),email:"other@example.invalid",roleId:"bad"}))).toBe("email_paused");
+  expect(await acceptInvitation("",form({token:legacyToken}))).toBe("email_paused");
+  expect(await inviteCompanyOwner("",form({email:"other@example.invalid",company:"Other Company"}))).toBe("email_paused");
+  expect(await acceptOwnerInvite("",form({token:legacyToken}))).toBe("email_paused");
+  expect(state.mail.size).toBe(emailsBefore);
+  expect((await User.findById(user._id))?.verifiedAt).toBeFalsy();
+  await expect(logout()).rejects.toThrow("REDIRECT /login");
+  expect(await getViewer()).toBeNull();
+  // Account created under the old verify-required flow still logs in with its correct password.
+  await redirectTo(login("",form({email:testEmail,password:pw})),"/workspace");
+  expect(await Verification.countDocuments({userId:user._id})).toBe(1);
+  await User.updateOne({_id:user._id},{$set:{status:"blocked"}});
+  expect(await getViewer()).toBeNull();
+  expect(await login("",form({email:testEmail,password:pw}))).toBe("invalid_login");
+  await User.updateOne({_id:user._id},{$set:{status:"active"}});
+  state.jar.clear();
+  // Re-enabling email verification does not silently upgrade unverified identities.
+  process.env.EMAIL_AUTH_ENABLED="true";
+  expect(await login("",form({email:testEmail,password:pw}))).toBe("invalid_login");
+  delete process.env.EMAIL_AUTH_ENABLED;
+  expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(value=>value===0)).toBe(true);
+  console.log("PASS password-only registration, legacy unverified login, tenant role access, no mail calls, paused email actions and blocked-account protection");
+ });
+
 });

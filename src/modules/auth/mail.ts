@@ -1,11 +1,12 @@
 import "server-only";
 import nodemailer from "nodemailer";
+import {emailAuthEnabled} from "./email-policy";
 export function mailConfigured(){
-  return Boolean(process.env.SMTP_URL && process.env.MAIL_FROM && process.env.APP_URL);
+  return emailAuthEnabled()&&Boolean(process.env.SMTP_URL && process.env.MAIL_FROM && process.env.APP_URL);
 }
 export async function sendVerification(email:string,token:string) {
   const {SMTP_URL,MAIL_FROM,APP_URL}=process.env;
-  if (!SMTP_URL || !MAIL_FROM || !APP_URL) throw new Error("Email not configured");
+  if (!emailAuthEnabled() || !SMTP_URL || !MAIL_FROM || !APP_URL) throw new Error("Email not configured");
   const url=new URL("/verify",APP_URL);
   url.searchParams.set("token",token);
   await nodemailer.createTransport(SMTP_URL,{disableFileAccess:true,disableUrlAccess:true}).sendMail({
@@ -16,7 +17,7 @@ export async function sendVerification(email:string,token:string) {
 
 export async function sendAccountLink(email:string,token:string,purpose:"reset"|"invite"|"owner_invite"){
  const {SMTP_URL,MAIL_FROM,APP_URL}=process.env;
- if(!SMTP_URL||!MAIL_FROM||!APP_URL)throw new Error("Email not configured");
+ if(!emailAuthEnabled()||!SMTP_URL||!MAIL_FROM||!APP_URL)throw new Error("Email not configured");
  const url=new URL(purpose==="reset"?"/reset-password":purpose==="owner_invite"?"/accept-company":"/accept-invite",APP_URL);
  url.searchParams.set("token",token);
  await nodemailer.createTransport(SMTP_URL,{disableFileAccess:true,disableUrlAccess:true}).sendMail({

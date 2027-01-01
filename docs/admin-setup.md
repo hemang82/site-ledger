@@ -1,5 +1,8 @@
 # Platform administrator setup (development)
 
+**Current policy (1 January 2027):** ordinary registration/sign-in does not require email. Dedicated operator bootstrap and MFA still apply to Super Admin. Email invitation issuance and acceptance are paused by default. See email-policy.md.
+
+
 Use a dedicated development database on a MongoDB replica set and a test SMTP server. Configure APP_URL, MONGODB_URI, MONGODB_DB_NAME, SMTP_URL and MAIL_FROM in the private local environment. No credentials are supplied in this repository.
 
 ## Bootstrap (operator only)

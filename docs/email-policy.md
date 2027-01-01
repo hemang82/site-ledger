@@ -1,0 +1,11 @@
+# Client-approved email-free registration (1 January 2027)
+
+By default (no EMAIL_AUTH_ENABLED variable or EMAIL_AUTH_ENABLED=false), public registration requires valid name, company, email identifier and password. It creates a user, pending organization and owner membership in a MongoDB transaction. It never creates a verification token or attempts SMTP. Success redirects to /login?registered=1; the user signs in using the original credentials. Duplicate accounts and invalid inputs are rejected. Existing active ordinary accounts, including accounts created before a verification email was delivered, can log in with their correct passwords. No users are automatically marked email-verified or migrated.
+
+The email address is an unverified login identifier. It must not be trusted as proof of mailbox ownership, contactability, organization identity or authorization. Company authorization remains based on membership and role; one company per owner remains enforced. Super Admin is separate and still requires an operator-created account and authenticator MFA, including the existing admin identity checks.
+
+Email verification, emailed password reset and company/staff invitation creation/acceptance are temporarily disabled both at page and server-action level. Existing role and member management remains available. Old invitation/verification/reset links do not work in disabled mode; records still expire naturally and owners may revoke existing invitations. There is no public password recovery or alternative manual invitation flow in this increment. Do not use email claims for sensitive business workflows. Support-assisted recovery with identity proof and non-email onboarding are separate requirements if needed.
+
+Only if the client later approves verified email identity and delivery, explicitly set EMAIL_AUTH_ENABLED=true plus SMTP_URL, MAIL_FROM and APP_URL. Ordinary accounts without verifiedAt will then need to verify the registered mailbox using their current password and the verification token. Never set verifiedAt artificially.
+
+Run the isolated real MongoDB integration suite to test both the default password-only path and the preserved opt-in email path with captured mail. Actual SMTP is not required.
