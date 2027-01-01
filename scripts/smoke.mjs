@@ -73,8 +73,11 @@ try {
           if(path==="/workspace/trades")assert.match(html,/QA Scaffolding/);
           if(path==="/workspace/contractors")assert.match(html,/QA Contractor A/);
           if(path.startsWith("/workspace/attendance")){
-            if(path.includes("date=2024-03-15")){assert.match(html,/Record Upad with Hajari/);assert.match(html,/New Upad/);assert.match(html,/160\.50/);assert.match(html,/QA HDFC/);assert.match(html,/QA SBI/);}
-            if(email==="qa-staff@example.invalid")assert.doesNotMatch(html,/Record Upad with Hajari|New Upad|QA HDFC|QA SBI/);
+            // Client translation dictionaries are serialized in Next.js script tags for all
+            // locales/roles. Check rendered controls separately; still check raw HTML/RSC for private account data.
+            const rendered=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
+            if(path.includes("date=2024-03-15")){assert.match(rendered,/Record Upad with Hajari/);assert.match(rendered,/New Upad/);assert.match(rendered,/160\.50/);assert.match(rendered,/QA HDFC/);assert.match(rendered,/QA SBI/);}
+            if(email==="qa-staff@example.invalid"){assert.doesNotMatch(rendered,/Record Upad with Hajari|New Upad/);assert.doesNotMatch(html,/QA HDFC|QA SBI/);}
             if(email==="qa-owner-a@example.invalid"){assert.match(html,/QA Worker A/);assert.doesNotMatch(html,/QA Visible Worker B1|QA Hidden Worker B2/);}
             if(email==="qa-staff@example.invalid"){assert.match(html,/QA Visible Worker B1/);assert.doesNotMatch(html,/QA Hidden Worker B2|QA Worker A/);}
           }
