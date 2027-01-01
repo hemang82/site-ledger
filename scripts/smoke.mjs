@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
+import {randomBytes,createHash} from "node:crypto";
+import mongoose from "mongoose";
 import {setTimeout as delay} from "node:timers/promises";
 const port=process.env.SMOKE_PORT||"4321";
 const origin="http://127.0.0.1:"+port;
@@ -22,16 +24,53 @@ try {
   assert.match(login,/Account created successfully/);
   assert.doesNotMatch(login,/<a[^>]*href="\/forgot-password"/);
   assert.doesNotMatch(login,/<summary[^>]*>Resend verification<\/summary>/);
-  for(const path of ["/workspace","/workspace/roles","/workspace/team"]){
+  for(const path of ["/workspace","/workspace/roles","/workspace/team","/workspace/subscription"]){
     const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/login");
   }
-  for(const path of ["/admin","/admin/companies"]){const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/admin/login");}
+  for(const path of ["/admin","/admin/companies","/admin/companies/000000000000000000000001","/admin/plans","/admin/payments","/admin/subscriptions"]){const r=await fetch(origin+path,{redirect:"manual"});assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/admin/login");}
   const res=await fetch(origin,{headers:{Cookie:"sl_lang=gu"}});
   assert.match(await res.text(),/lang="gu"/);
   const health=await fetch(origin+"/api/health");assert.equal((await health.json()).service,"siteledger");
   const manifest=await (await fetch(origin+"/manifest.webmanifest")).json();
   assert.equal(manifest.theme_color,"#1D4ED8");assert.equal(manifest.background_color,"#F4F6FA");
   const preview=await (await fetch(origin+"/preview")).text();assert.match(preview,/aria-current="page"/);
+  if(process.env.MONGODB_DB_NAME==="siteledger_test"&&process.env.SITELEDGER_TEST_MONGODB_URI&&process.env.MONGODB_URI===process.env.SITELEDGER_TEST_MONGODB_URI){
+    const client=new mongoose.mongo.MongoClient(process.env.SITELEDGER_TEST_MONGODB_URI);
+    const inserted=[];
+    try{
+      await client.connect();
+      const db=client.db("siteledger_test");
+      for(const [email,admin,paths] of [
+        ["qa-billing-admin@example.invalid",true,["/admin","/admin/companies","/admin/plans","/admin/payments?status=all","/admin/subscriptions?state=all"]],
+        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription"]],
+      ]){
+        const user=await db.collection("users").findOne({email});
+        assert(user,"Missing integration fixture");
+        const raw=randomBytes(32).toString("base64url");
+        const {insertedId}=await db.collection("sessions").insertOne({userId:user._id,authVersion:user.authVersion??0,adminMfa:admin,tokenHash:createHash("sha256").update(raw).digest("hex"),expiresAt:new Date(Date.now()+60000),createdAt:new Date(),updatedAt:new Date()});
+        inserted.push(insertedId);
+        const org=await db.collection("organizations").findOne({ownerId:user._id});
+        if(admin){
+          const company=await db.collection("organizations").findOne({name:"Demo Company A"});
+          paths.push("/admin/companies/"+company._id);
+        }
+        const cookie="siteledger_session="+raw+(org?"; siteledger_org="+org._id:"");
+        for(const path of paths){
+          const r=await fetch(origin+path,{headers:{Cookie:cookie},redirect:"manual"});assert.equal(r.status,200,path);
+          const html=await r.text();assert.doesNotMatch(html,/NEXT_REDIRECT|Application error: a server-side exception/);
+          if(path==="/workspace/subscription")assert.match(html,/Standard/);
+        }
+        if(!admin){
+          const r=await fetch(origin+"/admin/plans",{headers:{Cookie:cookie},redirect:"manual"});
+          assert.equal(r.status,307);assert.equal(new URL(r.headers.get("location"),origin).pathname,"/no-access");
+        }
+      }
+      console.log("PASS authenticated production HTTP: admin company/plans/payment/subscription screens, owner subscription, forbidden admin access");
+    }finally{
+      if(inserted.length)await client.db("siteledger_test").collection("sessions").deleteMany({_id:{$in:inserted}});
+      await client.close();
+    }
+  }
   console.log("Smoke checks passed: public routes, authenticated route redirects, Gujarati locale, health response.");
 }finally{
   child.kill("SIGTERM");

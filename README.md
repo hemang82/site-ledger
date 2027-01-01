@@ -3,7 +3,7 @@
 India-focused construction management SaaS — Next.js App Router, TypeScript, MongoDB/Mongoose and Tailwind CSS.
 
 ## Development status
-Phase 2 implementation and verification in progress; Phase 3 platform administration foundation started. Public landing, English/Gujarati auth and workspace layouts, password-only registration and login by default, workspace switching, owner-only role creation/editing and existing staff assignment/deactivation. Email verification, email reset and invitations are explicitly paused unless opted in. No financial modules or subscription activation are implemented. PWA manifest is preliminary, not a verified installable PWA.
+Phase 3 platform administration and subscription billing implemented; release QA is required. Public landing, English/Gujarati auth and workspace layouts, password-only registration and login by default, workspace switching, owner-only role creation/editing and existing staff assignment/deactivation. Email verification, email reset and invitations are explicitly paused unless opted in. Plans, subscription activation, external manual payment review and renewal are implemented. Construction financial modules remain pending. PWA manifest is preliminary, not a verified installable PWA.
 
 ## Run
 Node.js 22+ and npm are required.
@@ -13,7 +13,7 @@ Node.js 22+ and npm are required.
 4. `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, then `npm run smoke`.
 5. For live relationship verification run `npm run db:integrity`. Run `npm run test:integration` against a fresh isolated test database (see [database setup](docs/database-setup.md) and [QA status](docs/phase-2-qa.md)).
 
-Registration creates a pending organization and one owner membership atomically, then redirects to sign-in. An email address is a login identifier, not proof of mailbox ownership. Existing accounts with correct credentials can sign in without verification. Role definitions can be created and edited, and existing member access can be updated; email invitations and email password reset are paused. Individual site assignment requires the Sites module. Dedicated platform-admin sign-in retains authenticator MFA. Subscription entitlement is pending. See [email policy](docs/email-policy.md). See [admin setup](docs/admin-setup.md). No real payment can be posted yet.
+Registration creates a pending organization and one owner membership atomically, then redirects to sign-in. An email address is a login identifier, not proof of mailbox ownership. Existing accounts with correct credentials can sign in without verification. Role definitions can be created and edited, and existing member access can be updated; email invitations and email password reset are paused. Individual site assignment requires the Sites module. Dedicated platform-admin sign-in retains authenticator MFA. Subscription periods and expiry tracking are implemented; expiry and feature-limit enforcement remain pending client decisions and later business modules. See [email policy](docs/email-policy.md). See [admin setup](docs/admin-setup.md). See [Phase 3 operations and QA](docs/phase-3.md). No payment gateway or automatic charge is enabled.
 
 ## Branch policy
 All development occurs on `development`; keep `main` stable. No deployment in this phase.

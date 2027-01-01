@@ -3,7 +3,7 @@
 **Current policy (1 January 2027):** ordinary registration/sign-in does not require email. Dedicated operator bootstrap and MFA still apply to Super Admin. Email invitation issuance and acceptance are paused by default. See email-policy.md.
 
 
-Use a dedicated development database on a MongoDB replica set and a test SMTP server. Configure APP_URL, MONGODB_URI, MONGODB_DB_NAME, SMTP_URL and MAIL_FROM in the private local environment. No credentials are supplied in this repository.
+Use a dedicated development database on a MongoDB replica set without SMTP unless email auth is explicitly enabled. Configure APP_URL, MONGODB_URI and MONGODB_DB_NAME in the private local environment. No credentials are supplied in this repository.
 
 ## Bootstrap (operator only)
 
@@ -18,8 +18,8 @@ Use a dedicated development database on a MongoDB replica set and a test SMTP se
 
 /admin/companies lists companies and permits issuing or revoking owner invitations. A recipient with a new account chooses their own password; an existing account must sign in as the verified invited email. Acceptance creates a pending company, owner membership and an audit event together. One owned company per user is enforced. The platform administrator is not granted access to construction or financial records.
 
-Plans, subscription approval and activation are not implemented. The expiry policy is still undecided. Administrator recovery and key rotation need an explicit operator procedure before production; normal password reset intentionally cannot reset administrators.
+Phase 3 adds company management, plans, trial activation, manual payment review, and paid subscription periods. See [Phase 3 operations](phase-3.md). The expiry policy is still undecided. Administrator recovery and key rotation need an explicit operator procedure before production; normal password reset intentionally cannot reset administrators.
 
 ## Verification
 
-Typecheck, ESLint, 20 unit tests across 5 files, production build and HTTP smoke tests passed. MFA unit tests verify a known TOTP test vector, expiry window and encrypted-secret authentication. The temporary MongoDB process could not start in this execution environment, and actual development database/SMTP credentials have not been configured. End-to-end MFA, onboarding, email verification, reset, invitation, concurrency and cross-tenant tests remain required. Do not deploy or regard this increment as production sign-off.
+Run the isolated database QA workflow and check the current commit results. The Phase 2 integration suite covers MFA and owner onboarding with simulated mail; Phase 3 extends real database checks. Do not deploy or regard automated tests as production sign-off.
