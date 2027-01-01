@@ -13,7 +13,7 @@ import {attendanceBatchSchema,attendanceBulkSchema,allowedAttendanceDate,shiftDa
 import {actorCan,attendanceAnchor,enforceAttendanceFeature} from "./access";
 import {unmarkedPipeline,type DayRecord} from "./read";
 
-function refresh(){for(const path of ["/workspace","/workspace/attendance","/workspace/attendance/report","/workspace/workers"])revalidatePath(path);}
+function refresh(){for(const path of ["/workspace","/workspace/attendance","/workspace/attendance/report","/workspace/workers","/workspace/payroll"])revalidatePath(path);}
 function errorCode(error:unknown){
  if(error instanceof MasterError)return error.message;
  if(typeof error==="object"&&error!==null&&"code" in error&&error.code===11000)return "attendance_conflict";

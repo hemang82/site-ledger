@@ -1,6 +1,32 @@
 // Read-only relationship checks. Mongoose ref metadata is not a foreign-key
 // constraint; check actual references and same-tenant membership/role pairs.
 const references = [
+  ["finance_accounts","organizationId","organizations"],
+  ["finance_accounts","createdBy","users"],
+  ["finance_accounts","updatedBy","users"],
+  ["finance_accounts","siteId","sites",true],
+  ["finance_categories","organizationId","organizations"],
+  ["finance_categories","createdBy","users"],
+  ["finance_categories","updatedBy","users"],
+  ["ledger_entries","organizationId","organizations"],
+  ["ledger_entries","createdBy","users"],
+  ["ledger_entries","updatedBy","users"],
+  ["ledger_entries","accountId","finance_accounts"],
+  ["ledger_entries","toAccountId","finance_accounts",true],
+  ["ledger_entries","siteId","sites",true],
+  ["ledger_entries","customCategoryId","finance_categories",true],
+  ["ledger_entries","workerPaymentId","worker_payments",true],
+  ["ledger_postings","organizationId","organizations"],
+  ["ledger_postings","createdBy","users"],
+  ["ledger_postings","entryId","ledger_entries"],
+  ["ledger_postings","accountId","finance_accounts"],
+  ["worker_payments","organizationId","organizations"],
+  ["worker_payments","createdBy","users"],
+  ["worker_payments","updatedBy","users"],
+  ["worker_payments","ledgerEntryId","ledger_entries"],
+  ["worker_payments","workerId","workers"],
+  ["worker_payments","accountId","finance_accounts"],
+  ["worker_payments","siteId","sites"],
   ["organizations", "ownerId", "users"], ["organizations", "createdBy", "users", true],
   ["roles", "organizationId", "organizations"],
   ["organization_members", "organizationId", "organizations"], ["organization_members", "userId", "users"],
@@ -133,5 +159,46 @@ export async function checkRelationships(db) {
     {$count:"violations"}
   ]).toArray();
   results["attendance.calculated_wage"]=badWages?.violations??0;
+
+  for(const [collection,field,target,optional] of references.filter(([c,,t])=>["finance_accounts","ledger_entries","ledger_postings","worker_payments"].includes(c)&&!["organizations","users"].includes(t))){
+    const [row]=await db.collection(collection).aggregate([
+      ...(optional?[{$match:{[field]:{$exists:true,$ne:null}}}]:[]),
+      {$lookup:{from:target,let:{id:"$"+field,org:"$organizationId"},pipeline:[{$match:{$expr:{$and:[{$eq:["$_id","$$id"]},{$eq:["$organizationId","$$org"]}]}}}],as:"related"}},
+      {$match:{related:{$size:0}}},{$count:"violations"}
+    ]).toArray();
+    results[collection+"."+field+"_same_tenant"]=row?.violations??0;
+  }
+  // Both directions must exist, share the same tenant and reflect exactly the same payment.
+  const [links]=await db.collection("worker_payments").aggregate([
+    {$lookup:{from:"ledger_entries",localField:"ledgerEntryId",foreignField:"_id",as:"entry"}},
+    {$unwind:{path:"$entry",preserveNullAndEmptyArrays:true}},
+    {$match:{$expr:{$or:[
+      {$ne:["$entry.source","worker"]},{$ne:["$entry.kind","out"]},{$ne:["$entry.categoryCode","labor"]},
+      {$ne:["$entry.workerPaymentId","$_id"]},{$ne:["$entry.party","$workerNameSnapshot"]},
+      ...["organizationId","accountId","siteId","date","amountPaise","revision","status","reference","note","voidReason"].map(key=>({$ne:["$entry."+key,"$"+key]}))
+    ]}}},{$count:"violations"}
+  ]).toArray();
+  results["worker_payments.ledger_mirror"]=links?.violations??0;
+  const [reverseLinks]=await db.collection("ledger_entries").aggregate([
+    {$lookup:{from:"worker_payments",localField:"_id",foreignField:"ledgerEntryId",as:"payments"}},
+    {$match:{$expr:{$or:[{$ne:[{$size:"$payments"},{$cond:[{$eq:["$source","worker"]},1,0]}]},{$ne:[{$eq:["$source","worker"]},{$ne:[{$ifNull:["$workerPaymentId",null]},null]}]}]}}},
+    {$count:"violations"}
+  ]).toArray();
+  results["ledger_entries.worker_payment_count"]=reverseLinks?.violations??0;
+  // Compare the append-only signed postings with the effective entry legs, grouped by date.
+  const [postings]=await db.collection("ledger_postings").aggregate([
+    {$project:{organizationId:1,entryId:1,accountId:1,date:"$effectiveDate",signed:{$toDecimal:{$toLong:"$signedPaise"}}}},
+    {$unionWith:{coll:"ledger_entries",pipeline:[
+      {$match:{status:"posted"}},
+      {$project:{organizationId:1,entryId:"$_id",date:1,legs:{$concatArrays:[
+        [{accountId:"$accountId",signed:{$cond:[{$eq:["$kind","in"]},{$multiply:[-1,{$toDecimal:{$toLong:"$amountPaise"}}]},{$toDecimal:{$toLong:"$amountPaise"}}]}}],
+        {$cond:[{$eq:["$kind","transfer"]},[{accountId:"$toAccountId",signed:{$multiply:[-1,{$toDecimal:{$toLong:"$amountPaise"}}]}}],[]]}
+      ]}}},
+      {$unwind:"$legs"},{$project:{organizationId:1,entryId:1,date:1,accountId:"$legs.accountId",signed:"$legs.signed"}}
+    ]}},
+    {$group:{_id:{organizationId:"$organizationId",entryId:"$entryId",accountId:"$accountId",date:"$date"},difference:{$sum:"$signed"}}},
+    {$match:{$expr:{$ne:["$difference",0]}}},{$count:"violations"}
+  ],{allowDiskUse:true}).toArray();
+  results["ledger_postings.effective_balance"]=postings?.violations??0;
   return results;
 }
