@@ -3,7 +3,7 @@ import {Schema,model,models,type Model,type InferSchemaType} from "mongoose";
 import {ensureModelIndexes} from "../../lib/model-indexes";
 import {nameSchema} from "../auth/validation";
 import {cleanText,dateOnlySchema} from "../masters/policy";
-import {maxRatePaise} from "../labor/policy";
+import {maxRatePaise,tradeChoice} from "../labor/policy";
 import {attendanceStatuses,maxDayWagePaise,maxOtHalfHours,wagePaise} from "./policy";
 const oid=Schema.Types.ObjectId;
 const integer=(min:number,max:number)=>({type:Number,required:true,min,max,validate:Number.isSafeInteger});
@@ -14,6 +14,8 @@ const schema=new Schema({
  siteId:{type:oid,ref:"Site",required:true},
  workerNameSnapshot:{type:String,required:true,immutable:true,validate:(v:string)=>nameSchema(120).safeParse(v).success},
  workerRevisionSnapshot:{...integer(1,999999999),immutable:true},
+ // Optional for legacy marks. New marks freeze the worker's trade (standard code or custom trade ID).
+ tradeKeySnapshot:{type:String,immutable:true,validate:(v:string)=>tradeChoice.safeParse(v).success},
  rateSnapshotPaise:{...integer(1,maxRatePaise),immutable:true},
  otRateSnapshotPaise:{...integer(0,maxRatePaise),immutable:true},
  status:{type:String,enum:attendanceStatuses,required:true},

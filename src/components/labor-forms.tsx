@@ -24,7 +24,7 @@ function Select({name,label,initial,options,empty,required=true}:{name:string;la
 function Feedback({t,state}:{t:T;state:string}){return state?<p role="status" className="status text-sm" data-tone={statusTone(state)}>{t[state as keyof T]??t.master_error}</p>:null;}
 function options(t:T,choices:Choice[],current?:string){return choices.filter(c=>!c.archived||c.id===current).map(c=>({...c,name:c.name+(c.archived?" ("+t.archived+")":"")}));}
 export type WorkerValues={id:string;creationKey:string;revision:number;name:string;phone:string;siteId:string;trade:string;contractorId:string;contractorName:string;dailyRatePaise:number;otRatePaise:number;openingBalancePaise:number;joinedOn:string;notes:string};
-export function WorkerForm({t,organizationId,worker,creationKey,sites,trades,contractors,chooseContractor,today}:{t:T;organizationId:string;worker?:WorkerValues;creationKey:string;sites:Choice[];trades:Choice[];contractors:Choice[];chooseContractor:boolean;today:string}){
+export function WorkerForm({t,organizationId,worker,creationKey,sites,trades,contractors,chooseContractor,today,initialSite="",initialTrade=""}:{t:T;organizationId:string;worker?:WorkerValues;creationKey:string;sites:Choice[];trades:Choice[];contractors:Choice[];chooseContractor:boolean;today:string;initialSite?:string;initialTrade?:string}){
  const [result,submit,pending]=useActionState(async (_:{code:string;key:string},form:FormData)=>({code:await saveWorker("",form),key:String(form.get("creationKey")??"")}),{code:"",key:""});
  const [daily,setDaily]=useState(worker?String(worker.dailyRatePaise/100):"");
  const parsed=dailyRateSchema.safeParse(daily);
@@ -41,8 +41,8 @@ export function WorkerForm({t,organizationId,worker,creationKey,sites,trades,con
  <input type="hidden" name="organizationId" value={organizationId}/><input type="hidden" name="recordId" value={worker?.id??""}/><input type="hidden" name="revision" value={worker?.revision??0}/><input type="hidden" name="creationKey" value={worker?.creationKey??createKey}/>
  <fieldset disabled={pending||saved} className="grid gap-4"><div className="grid gap-4 md:grid-cols-2" key={reset}>
  <Field name="name" label={t.worker_name} initial={worker?.name} required minLength={2} maxLength={120}/><Field name="phone" label={t.mobile_optional} initial={worker?.phone} type="tel" pattern="[6-9][0-9]{9}" maxLength={10}/>
- <Select name="siteId" label={t.default_site} initial={worker?.siteId??""} empty={t.select_site} options={siteOptions}/>
- <Select name="trade" label={t.trade} initial={worker?.trade??""} empty={t.select_trade} options={tradeOptions}/>
+ <Select name="siteId" label={t.default_site} initial={worker?.siteId??(siteOptions.some(s=>s.id===initialSite)?initialSite:"")} empty={t.select_site} options={siteOptions}/>
+ <Select name="trade" label={t.trade} initial={worker?.trade??(tradeOptions.some(c=>c.id===initialTrade)?initialTrade:"")} empty={t.select_trade} options={tradeOptions}/>
  {chooseContractor?<Select name="contractorId" label={t.contractor_optional} initial={worker?.contractorId??""} empty={t.direct_worker} options={contractorOptions} required={false}/>:<div><input type="hidden" name="contractorId" value={worker?.contractorId??""}/><p className="muted text-sm">{t.contractor_optional}</p><p>{worker?.contractorName||t.direct_worker}</p></div>}
  <Field name="joinedOn" label={t.joining_date} initial={worker?.joinedOn??today} type="date" required/>
  <label>{t.daily_wage}<input name="dailyRate" value={daily} onChange={e=>setDaily(e.target.value)} required inputMode="decimal" maxLength={11} pattern="[0-9]{1,8}([.][0-9]{1,2})?"/></label>

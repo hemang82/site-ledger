@@ -3,6 +3,8 @@ import {spawn} from "node:child_process";
 import {randomBytes,createHash} from "node:crypto";
 import mongoose from "mongoose";
 import {setTimeout as delay} from "node:timers/promises";
+import {checkHajariBrowser} from "./hajari-browser.mjs";
+import {checkRelationships} from "../src/lib/database-integrity.mjs";
 const port=process.env.SMOKE_PORT||"4321";
 const origin="http://127.0.0.1:"+port;
 const child=spawn(process.execPath,["node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",port],{stdio:"inherit",env:{...process.env,NEXT_TELEMETRY_DISABLED:"1",EMAIL_AUTH_ENABLED:"false"}});
@@ -42,7 +44,7 @@ try {
       const db=client.db("siteledger_test");
       for(const [email,admin,paths] of [
         ["qa-billing-admin@example.invalid",true,["/admin","/admin/companies","/admin/plans","/admin/payments?status=all","/admin/subscriptions?state=all"]],
-        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance?date=2024-03-10","/workspace/attendance?date=2024-03-15","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger","/workspace/payroll"]],
+        ["qa-owner-a@example.invalid",false,["/workspace","/workspace/subscription","/workspace/company","/workspace/clients","/workspace/sites","/workspace/team","/workspace/workers","/workspace/trades","/workspace/contractors","/workspace/attendance?date=2024-03-10","/workspace/attendance?date=2024-03-15","/workspace/attendance?date=2024-04-01&trade=centering&q=QA%20Daily%20Crew","/workspace/attendance/report?mode=day&date=2024-04-01&trade=centering","/workspace/attendance/report?mode=month&month=2024-03","/workspace/accounts","/workspace/ledger","/workspace/payroll"]],
         ["qa-staff@example.invalid",false,["/workspace","/workspace/sites","/workspace/workers","/workspace/attendance?date=2024-03-12","/workspace/attendance/report?mode=month&month=2024-03"]],
       ]){
         const user=await db.collection("users").findOne({email});
@@ -80,8 +82,14 @@ try {
             // locales/roles. Check rendered controls separately; still check raw HTML/RSC for private account data.
             const rendered=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
             if(path.includes("date=2024-03-15")){assert.match(rendered,/Record Upad with Hajari/);assert.match(rendered,/New Upad/);assert.match(rendered,/160\.50/);assert.match(rendered,/QA HDFC/);assert.match(rendered,/QA SBI/);}
-            if(email==="qa-staff@example.invalid"){assert.doesNotMatch(rendered,/Record Upad with Hajari|New Upad/);assert.doesNotMatch(html,/QA HDFC|QA SBI/);}
-            if(email==="qa-owner-a@example.invalid"){assert.match(html,/QA Worker A/);assert.doesNotMatch(html,/QA Visible Worker B1|QA Hidden Worker B2/);}
+            if(email==="qa-staff@example.invalid"){assert.doesNotMatch(rendered,/Record Upad with Hajari|New Upad|Upad paid on this date|Already paid on this date/);assert.doesNotMatch(html,/QA HDFC|QA SBI/);}
+            if(email==="qa-owner-a@example.invalid"){
+              if(path.includes("date=2024-04-01")){
+                assert.match(rendered,/QA Daily Crew Centering/);assert.doesNotMatch(html,/QA Daily Crew Majoor|QA Daily Crew Custom/);
+                if(!path.includes("/report")){assert.match(rendered,/Present/);assert.match(rendered,/Half day/);assert.match(rendered,/Absent/);assert.match(rendered,/250\.25/);assert.match(rendered,/900\.25/);assert.match(rendered,/Already paid on this date/);}
+              }else assert.match(html,/QA Worker A/);
+              assert.doesNotMatch(html,/QA Visible Worker B1|QA Hidden Worker B2/);
+            }
             if(email==="qa-staff@example.invalid"){assert.match(html,/QA Visible Worker B1/);assert.doesNotMatch(html,/QA Hidden Worker B2|QA Worker A/);}
           }
         }
@@ -103,6 +111,14 @@ try {
           const csvBody=await csv.text();
           if(email==="qa-staff@example.invalid"){assert.match(csvBody,/QA Visible Worker B1/);assert.doesNotMatch(csvBody,/QA Hidden Worker B2|QA Worker A/);}
           else {assert.match(csvBody,/QA Worker A/);assert.doesNotMatch(csvBody,/QA Hidden Worker B2|QA Visible Worker B1/);}
+          if(email==="qa-owner-a@example.invalid"){
+            const filtered=await fetch(origin+"/api/attendance/export?mode=day&date=2024-04-01&trade=centering",{headers:{Cookie:cookie},redirect:"manual"});
+            assert.equal(filtered.status,200);const body=await filtered.text();assert.match(body,/QA Daily Crew Centering/);assert.match(body,/Centering/);assert.doesNotMatch(body,/QA Daily Crew Majoor|QA Daily Crew Custom/);
+            const gu=await fetch(origin+"/workspace/attendance?date=2024-04-01&trade=centering&q=QA%20Daily%20Crew",{headers:{Cookie:cookie+"; sl_lang=gu"},redirect:"manual"});
+            assert.equal(gu.status,200);const rendered=(await gu.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");assert.match(rendered,/રોજની હાજરી/);assert.match(rendered,/સેન્ટરિંગ/);assert.match(rendered,/નવો ઉપાડ/);
+            await checkHajariBrowser(origin,cookie,db,org);
+            assert(Object.values(await checkRelationships(db)).every(v=>v===0),"Database relationship integrity after browser QA");
+          }
           const invalid=await fetch(origin+"/api/attendance/export?mode=day&date=2099-01-01",{headers:{Cookie:cookie},redirect:"manual"});assert.equal(invalid.status,400);
         }
         if(email==="qa-staff@example.invalid"){

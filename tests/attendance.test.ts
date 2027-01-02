@@ -1,7 +1,7 @@
 import {describe,it,expect,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 vi.mock("next/headers",()=>({cookies:async()=>({})}));
-import {attendanceBatchSchema,attendanceDaySchema,upadAmountState,wagePaise,parseOt,allowedAttendanceDate,shiftDate,daysInMonth,monthValid,exactMoney,decimalMoney,csvCell,attendanceFeatureAllowed} from "../src/modules/attendance/policy";
+import {attendanceBatchSchema,attendanceDaySchema,attendanceBulkSchema,attendanceTradeFilter,upadAmountState,wagePaise,parseOt,allowedAttendanceDate,shiftDate,daysInMonth,monthValid,exactMoney,decimalMoney,csvCell,attendanceFeatureAllowed} from "../src/modules/attendance/policy";
 import {Attendance} from "../src/modules/attendance/models";
 import {attendanceScope,canListAttendance,canViewAttendanceReport,canExportAttendanceReport} from "../src/modules/attendance/access";
 import type {TenantContext} from "../src/modules/masters/access";
@@ -55,6 +55,18 @@ describe("attendance policy",()=>{
   expect(canViewAttendanceReport(ctx)).toBe(false);expect(canExportAttendanceReport({...ctx,permissions:["attendance.view","reports.view"]})).toBe(false);expect(canExportAttendanceReport({...ctx,permissions:["attendance.view","reports.view","reports.export"]})).toBe(true);
   expect(attendanceScope({...ctx,permissions:[]})).toEqual({organizationId:org,siteId:{$in:[]}});
   expect(attendanceFeatureAllowed({features:["workers"]})).toBe(false);expect(attendanceFeatureAllowed(null)).toBe(true);
+ });
+ it("validates work type filters and legacy-compatible immutable attendance trade snapshots",async()=>{
+  const base={organizationId:org,date:input.date,siteId:site,kind:"present"};
+  expect(attendanceBulkSchema.parse(base)).toMatchObject({trade:"",q:""});
+  expect(attendanceBulkSchema.safeParse({...base,trade:"centering",q:"Helper"}).success).toBe(true);
+  expect(attendanceBulkSchema.safeParse({...base,trade:"invalid"}).success).toBe(false);
+  expect(attendanceTradeFilter.safeParse(worker).success).toBe(true);
+  const data={organizationId:org,workerId:worker,date:input.date,siteId:site,workerNameSnapshot:"QA Worker",workerRevisionSnapshot:1,rateSnapshotPaise:75025,otRateSnapshotPaise:9401,status:"H",otHalfHours:1,wagePaise:42213,createdBy:org,updatedBy:org};
+  await expect(new Attendance({...data,tradeKeySnapshot:"centering"}).validate()).resolves.toBeUndefined();
+  await expect(new Attendance({...data,tradeKeySnapshot:worker}).validate()).resolves.toBeUndefined();
+  await expect(new Attendance({...data,tradeKeySnapshot:"invalid"}).validate()).rejects.toThrow();
+  expect(Attendance.schema.path("tradeKeySnapshot").options.immutable).toBe(true);
  });
  it("validates actual persisted calculated wage and immutable snapshot definitions",async()=>{
   const data={organizationId:org,workerId:worker,date:input.date,siteId:site,workerNameSnapshot:"QA Worker",workerRevisionSnapshot:1,rateSnapshotPaise:75025,otRateSnapshotPaise:9401,status:"H",otHalfHours:1,wagePaise:42213,createdBy:org,updatedBy:org};

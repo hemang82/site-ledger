@@ -2,7 +2,7 @@ import {z} from "zod";
 import {objectIdSchema} from "../auth/validation";
 import {cleanText,dateOnlySchema} from "../masters/policy";
 import {paiseSchema} from "../billing/policy";
-import {maxRatePaise} from "../labor/policy";
+import {maxRatePaise,tradeChoice} from "../labor/policy";
 
 export const attendanceStatuses=["P","H","A"] as const;
 export type AttendanceStatus=typeof attendanceStatuses[number];
@@ -37,7 +37,9 @@ export function upadAmountState(raw:string){
  const parsed=paiseSchema.safeParse(value);
  return parsed.success?{kind:"valid" as const,paise:parsed.data}:{kind:"invalid" as const,paise:0};
 }
-export const attendanceBulkSchema=z.object({organizationId:id,date:dateOnlySchema,siteId:z.union([z.literal(""),id]),kind:z.enum(["present","copy"])});
+export const attendanceTradeFilter=z.union([z.literal(""),z.literal("unknown"),tradeChoice]).default("");
+export const attendanceQuery=cleanText(120).default("");
+export const attendanceBulkSchema=z.object({organizationId:id,date:dateOnlySchema,siteId:z.union([z.literal(""),id]),kind:z.enum(["present","copy"]),trade:attendanceTradeFilter,q:attendanceQuery});
 export function wagePaise(status:AttendanceStatus,dailyPaise:number,otPaise:number,otHalfHours:number){
  // All inputs are integers; round the combined daily amount once, half-up to a paise.
  const baseMultiplier=status==="P"?2:status==="H"?1:0;

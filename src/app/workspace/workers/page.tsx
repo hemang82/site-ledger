@@ -13,7 +13,7 @@ import {pageNumber,indiaToday} from "@/modules/billing/read";
 import {money} from "@/modules/billing/policy";
 import {Pagination} from "@/components/billing-records";
 import {WorkerForm,WorkerStatusForm} from "@/components/labor-forms";
-export default async function Workers({searchParams}:{searchParams:Promise<{q?:string;status?:string;site?:string;trade?:string;page?:string}>}){
+export default async function Workers({searchParams}:{searchParams:Promise<{q?:string;status?:string;site?:string;trade?:string;page?:string;new?:string}>}){
  const [ctx,t,params]=await Promise.all([requireTenant(),getMessages(),searchParams]);
  if(!canListWorkers(ctx))redirect("/no-access");
  const org=ctx.organization._id,organizationId=String(org),page=pageNumber(params.page),size=20,q=safeSearch(params.q),today=indiaToday(),all=hasPermission(ctx,"workers.view");
@@ -32,7 +32,7 @@ export default async function Workers({searchParams}:{searchParams:Promise<{q?:s
  const canCreate=hasPermission(ctx,"workers.create",ctx.membership.siteAccess==="assigned"?String(ctx.membership.assignedSiteIds[0]??""):undefined);
  return <div className="grid gap-5">
  <div className="page-heading"><div><h1>{t.workers}</h1><p className="muted">{t.workers_desc}</p></div>{all&&<div className="flex flex-wrap gap-2"><Link className="button secondary" href="/workspace/trades">{t.trades}</Link><Link className="button secondary" href="/workspace/contractors">{t.contractors}</Link></div>}</div>
- {canCreate&&(createSites.length?<details className="panel master-details"><summary className="cursor-pointer font-semibold text-brand">{t.add_worker}</summary><div className="mt-4"><WorkerForm t={t} organizationId={organizationId} creationKey={randomUUID()} sites={createSites} trades={trades} contractors={contractors} chooseContractor={all} today={today}/></div></details>:<p className="panel muted">{t.worker_site_required}</p>)}
+ {canCreate&&(createSites.length?<details id="add-worker" open={params.new==="1"} className="panel master-details"><summary className="cursor-pointer font-semibold text-brand">{t.add_worker}</summary><div className="mt-4"><WorkerForm t={t} organizationId={organizationId} creationKey={randomUUID()} sites={createSites} trades={trades} contractors={contractors} chooseContractor={all} today={today} initialSite={site} initialTrade={trade}/></div></details>:<p className="panel muted">{t.worker_site_required}</p>)}
  <section className="panel"><form action="/workspace/workers" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_140px_auto] items-end">
  <label>{t.search_workers}<input name="q" defaultValue={q} maxLength={120}/></label>
  <label>{t.default_site}<select name="site" defaultValue={site}><option value="">{t.all_site_scope}</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}{s.archived?" ("+t.archived+")":""}</option>)}</select></label>

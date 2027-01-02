@@ -920,3 +920,73 @@ describe("Simple company-wide bank statement",()=>{
   state.jar.clear();
  },60000);
 });
+
+describe("Contractor daily trade-group register",()=>{
+ it("keeps separate labour/centering attendance and exact day Upad totals across pages, filters and historical trade changes",async()=>{
+  const {FinanceAccount,LedgerEntry,WorkerPayment}=await import("@/modules/finance/models");
+  const {WorkerTrade}=await import("@/modules/labor/models");
+  const aUser=await User.findOne({email:emailA}).orFail(),org=await Organization.findOne({ownerId:aUser._id}).orFail(),organizationId=String(org._id);
+  const existing=await Worker.findOne({organizationId,name:"QA Worker A"}).orFail(),siteId=String(existing.siteId);
+  const day="2024-04-01",next="2024-04-02",q="QA Daily Crew";
+  state.jar.clear();await redirectTo(login("",form({email:emailA,password:pw})),"/workspace");
+  const trade=await WorkerTrade.findOne({organizationId,name:"QA Scaffolding"}).orFail();
+  const create=(name:string,work:string,dailyRate:string)=>saveWorker("",form({organizationId,recordId:"",revision:"0",creationKey:randomUUID(),name,phone:"",trade:work,siteId,contractorId:"",dailyRate,otRate:"0",openingBalance:"0",joinedOn:"2024-01-01",notes:""}));
+  expect(await create(q+" Majoor","helper","600")).toBe("worker_saved");
+  expect(await create(q+" Centering","centering","900.25")).toBe("worker_saved");
+  expect(await create(q+" Custom",String(trade._id),"700")).toBe("worker_saved");
+  const majoor=await Worker.findOne({organizationId,name:q+" Majoor"}).orFail(),centering=await Worker.findOne({organizationId,name:q+" Centering"}).orFail(),custom=await Worker.findOne({organizationId,name:q+" Custom"}).orFail();
+  const account=await FinanceAccount.findOne({organizationId,name:"QA Zeta Bank"}).orFail();
+  const ctx=await requireTenant();
+  const get=(tradeKey="",page=1,size=50,date=day)=>dailyAttendance(ctx,date,siteId,page,size,tradeKey,q);
+  const blank=await get();
+  expect(blank.total).toBe(3);expect(blank.unmarked).toBe(3);expect(blank.wage).toBe("0");expect(blank.upad).toBe("0");
+  expect(blank.groups.map(g=>g.tradeKey).sort()).toEqual(["helper","centering",String(trade._id)].sort());
+  expect((await get("centering")).rows.map(r=>r.name)).toEqual([centering.name]);
+  expect((await dailyAttendance(ctx,day,siteId,1,50,"",q+".*")).total).toBe(0);
+  // Filtered bulk must never mark a different trade or name, even on another page.
+  expect(await bulkAttendance("",form({organizationId,date:day,siteId,trade:"centering",q,kind:"present"}))).toBe("attendance_saved");
+  expect(await Attendance.countDocuments({organizationId,date:day})).toBe(1);
+  expect((await Attendance.findOne({organizationId,date:day,workerId:centering._id}).orFail()).tradeKeySnapshot).toBe("centering");
+  const row=(w:typeof majoor,status:string,revision=0)=>({workerId:String(w._id),siteId,revision,workerRevision:w.revision,status,otHalfHours:0,remark:""});
+  const upad=(w:typeof majoor,amount:string,attendanceRevision:number)=>({workerId:String(w._id),siteId,accountId:String(account._id),amount,attendanceRevision,creationKey:randomUUID()});
+  const save=(rows:unknown[],upads:unknown[])=>saveAttendance("",form({organizationId,date:day,rows:JSON.stringify(rows),upads:JSON.stringify(upads)}));
+  expect(await save([row(majoor,"H")],[upad(majoor,"100.50",0),upad(centering,"250.25",1)])).toBe("attendance_upad_saved");
+  expect(await save([],[upad(centering,"50",1)])).toBe("attendance_upad_saved");
+  const result=await get("",1,1);
+  expect(result.total).toBe(3);expect(result.rows).toHaveLength(1);expect(result.counts).toEqual({P:1,H:1,A:0});expect(result.unmarked).toBe(1);
+  expect(result.wage).toBe("120025");expect(result.upad).toBe("40075");
+  const cent=await get("centering");expect(cent.rows[0]).toMatchObject({status:"P",wagePaise:90025,savedUpad:"30025",tradeKey:"centering",tradeFallback:false});expect(cent.upad).toBe("30025");expect(cent.wage).toBe("90025");
+  const maj=await get("helper");expect(maj.rows[0]).toMatchObject({status:"H",wagePaise:30000,savedUpad:"10050"});expect(maj.upad).toBe("10050");
+  expect((await get(String(trade._id))).rows[0]).toMatchObject({status:null,savedUpad:"0",tradeKey:String(trade._id)});
+  expect(await WorkerPayment.countDocuments({organizationId,date:day,workerId:{$in:[majoor._id,centering._id]},type:"upad",status:"posted"})).toBe(3);
+  expect(await LedgerEntry.countDocuments({organizationId,date:day,accountId:account._id,source:"worker",status:"posted"})).toBe(3);
+  // A voided advance never contributes to the selected-day total.
+  const {voidFinancialEntry}=await import("@/modules/finance/actions");
+  const additional=await WorkerPayment.findOne({organizationId,date:day,workerId:centering._id,amountPaise:5000}).orFail();
+  expect(await voidFinancialEntry("",form({organizationId,recordId:String(additional.ledgerEntryId),revision:"1",reason:"QA cancelled additional advance"}))).toBe("finance_entry_voided");
+  expect((await get("centering")).upad).toBe("25025");
+  // A later master trade change affects future marks, not previously saved categories or rates.
+  expect(await saveWorker("",form({organizationId,recordId:String(centering._id),revision:String(centering.revision),creationKey:centering.creationKey,name:centering.name,phone:"",trade:"helper",siteId,contractorId:"",dailyRate:"800",otRate:"0",openingBalance:"0",joinedOn:centering.joinedOn,notes:""}))).toBe("worker_saved");
+  expect((await get("centering")).rows.map(r=>r.name)).toEqual([centering.name]);
+  const report=await attendanceReport(ctx,"day",day,siteId,"centering",true);
+  expect(report.records.map(r=>r.name)).toEqual([centering.name]);
+  expect(report.tradeKeys).toContain("helper");
+  expect(report.records[0]).toMatchObject({tradeKey:"centering",rateSnapshotPaise:90025,tradeFallback:false});
+  expect((await get("helper",1,50,next)).rows.map(r=>r.name)).toEqual([centering.name,majoor.name]);
+  // Old deployed records did not have a trade snapshot. Display a labelled current-trade fallback.
+  const mark=await Attendance.findOne({organizationId,date:day,workerId:majoor._id}).orFail();
+  await Attendance.collection.updateOne({_id:mark._id},{$unset:{tradeKeySnapshot:""}});
+  try{expect((await get("helper")).rows[0]).toMatchObject({tradeKey:"helper",tradeFallback:true,savedUpad:"10050"});}
+  finally{await Attendance.collection.updateOne({_id:mark._id},{$set:{tradeKeySnapshot:"helper"}});}
+  expect(await bulkAttendance("",form({organizationId,date:day,siteId,trade:String(trade._id),q:q+" Custom",kind:"present"}))).toBe("attendance_saved");
+  expect((await Attendance.findOne({organizationId,date:day,workerId:custom._id}).orFail()).tradeKeySnapshot).toBe(String(trade._id));
+  expect((await get()).unmarked).toBe(0);
+  expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
+  // Site-restricted staff cannot get other companies' rows, group totals or account/payment details.
+  state.jar.clear();await redirectTo(login("",form({email:emailStaff,password:"integration-new-password-456"})),"/workspace");
+  const scoped=await dailyAttendance(await requireTenant(),day,"",1,50,"",q);
+  expect(scoped.rows).toEqual([]);expect(scoped.groups).toEqual([]);expect(scoped.upad).toBeUndefined();
+  console.log("PASS contractor register: filtered bulk, separate trades, historical trade snapshots, legacy fallback, exact full-filter day wages/advances, cancellation and tenant-safe totals");
+  state.jar.clear();
+ },60000);
+});
