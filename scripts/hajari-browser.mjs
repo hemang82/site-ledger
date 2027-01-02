@@ -43,8 +43,8 @@ export async function checkHajariBrowser(origin,cookie,db,org){
   await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true,screenWidth:390,screenHeight:844});
   await call("Emulation.setTouchEmulationEnabled",{enabled:true});
   const worker=await db.collection("workers").findOne({organizationId:org._id,name:"QA Daily Crew Majoor"});
-  const account=await db.collection("finance_accounts").findOne({organizationId:org._id,name:"QA Zeta Bank"});
-  assert(worker&&account,"Missing contractor browser QA fixtures");
+  const ledgerCount=await db.collection("ledger_entries").countDocuments({organizationId:org._id});
+  assert(worker,"Missing contractor browser QA fixtures");
   const date="2024-04-02",url=origin+"/workspace/attendance?"+new URLSearchParams({date,trade:"helper",q:"QA Daily Crew",site:String(worker.siteId)});
   await call("Page.navigate",{url});
   const row='[...document.querySelectorAll(".hajari-row")].find(r=>r.textContent.includes("QA Daily Crew Majoor"))';
@@ -53,20 +53,30 @@ export async function checkHajariBrowser(origin,cookie,db,org){
   const overflow=await evaluate('({width:window.innerWidth,scroll:document.documentElement.scrollWidth})');
   assert(overflow.width<=400&&overflow.scroll<=overflow.width+1,"Mobile register has horizontal overflow");
   await until(()=>evaluate('(()=>{const r='+row+';const b=r?.querySelector("button[data-status=P]");if(!b)return false;if(b.getAttribute("aria-pressed")!=="true")b.click();return b.getAttribute("aria-pressed")==="true"})()'),"Present toggle did not update");
-  await evaluate('(()=>{const s=document.querySelector(".hajari-upad-toolbar select");Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(s,'+JSON.stringify(String(account._id))+');s.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
   await evaluate('(()=>{const r='+row+';const i=r.querySelector("input[aria-label*=\\"New Upad\\"]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(i,"20.10");i.dispatchEvent(new Event("input",{bubbles:true}));i.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
   await until(()=>evaluate('(()=>{const b=document.querySelector(".hajari-save button");return !!b&&!b.disabled&&b.textContent.includes("Save Hajari & Upad")})()'),"Mobile Upad amount/account did not enable save");
   await evaluate('document.querySelector(".hajari-save button").click()');
-  const posted=await until(()=>db.collection("worker_payments").findOne({organizationId:org._id,workerId:worker._id,date,type:"upad",status:"posted",amountPaise:2010}),"Browser Upad not saved");
+  const posted=await until(()=>db.collection("labour_payments").findOne({organizationId:org._id,workerId:worker._id,date,type:"upad",status:"posted",amountPaise:2010}),"Browser Upad not saved");
   const mark=await db.collection("attendance").findOne({organizationId:org._id,workerId:worker._id,date});
-  assert.equal(mark.status,"P");assert.equal(mark.wagePaise,60000);assert.equal(String(posted.accountId),String(account._id));
-  assert(await db.collection("ledger_entries").findOne({_id:posted.ledgerEntryId,organizationId:org._id,amountPaise:2010,kind:"out"}),"Browser Upad ledger entry missing");
+  assert.equal(mark.status,"P");assert.equal(mark.wagePaise,60000);assert.equal(posted.accountId,undefined);
+  assert.equal(await db.collection("ledger_entries").countDocuments({organizationId:org._id}),ledgerCount,"Browser Upad affected bank ledger");
   await until(()=>evaluate('(()=>{const r='+row+';return !!r&&r.querySelector(".hajari-upad-saved")?.textContent.includes("20.10")&&r.querySelector(".state-chip")?.textContent==="Saved"})()'),"Saved amount/status did not refresh on the same row");
   await call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await delay(300);
   const desktop=await evaluate('({width:window.innerWidth,scroll:document.documentElement.scrollWidth})');
   assert(desktop.width>=1200&&desktop.scroll<=desktop.width+1,"Desktop register has horizontal overflow");
-  console.log("PASS real Chrome: 390px mobile Hajari status + Upad save, MongoDB and ledger record, same-row refresh, 1440px desktop layout");
+  await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await call("Page.navigate",{url:origin+"/workspace/ledger"});
+  await until(()=>evaluate('!!document.querySelector(".erp-row-button")'),"Mobile ERP ledger missing");
+  assert(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),"Mobile ERP ledger overflows");
+  await evaluate('document.querySelector(".erp-row-button").click()');
+  await until(()=>evaluate('!!document.querySelector(".erp-dialog[open]")'),"Transaction modal did not open");
+  assert(await evaluate('document.querySelector(".erp-dialog[open]").textContent.includes("Transaction Date")||document.querySelector(".erp-dialog[open]").textContent.includes("Date")'),"Transaction date missing");
+  await evaluate('document.querySelector(".erp-dialog[open] button").click()');
+  await call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await delay(200);
+  assert(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),"Desktop ERP ledger overflows");
+  console.log("PASS real Chrome: 390px mobile Hajari status + Upad save, MongoDB independent Labour payment, ERP ledger modal, same-row refresh, 1440px desktop layout");
  }finally{
   // Close gracefully first so profile/Crashpad subprocesses can finish writing.
   if(cdp?.socket.readyState===WebSocket.OPEN)await cdp.send("Browser.close").catch(()=>{});

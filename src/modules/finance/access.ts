@@ -9,7 +9,7 @@ import {ledgerFeatureAllowed,payrollFeatureAllowed} from "./policy";
 export function canListAccounts(ctx:TenantContext){return hasPermission(ctx,"accounts.view");}
 export function canListLedger(ctx:TenantContext){return canListAccounts(ctx)&&hasPermission(ctx,"ledger.view");}
 export function canListPayroll(ctx:TenantContext){return hasPermission(ctx,"payroll.view");}
-export function canPostPayroll(ctx:TenantContext){return canListPayroll(ctx)&&hasPermission(ctx,"payroll.post")&&hasPermission(ctx,"ledger.post")&&hasPermission(ctx,"ledger.view")&&hasPermission(ctx,"accounts.view");}
+export function canPostPayroll(ctx:TenantContext){return canListPayroll(ctx)&&hasPermission(ctx,"payroll.post");}
 export function financeCompanyScope(ctx:TenantContext,permission:Permission){
  return {organizationId:ctx.organization._id,...(!hasPermission(ctx,permission)?{_id:{$in:[]}}:{})};
 }

@@ -21,7 +21,7 @@ export const attendanceRowSchema=z.object({
 export const attendanceBatchSchema=z.object({organizationId:id,date:dateOnlySchema,rows:z.array(attendanceRowSchema).min(1).max(maxBatch)}).refine(x=>new Set(x.rows.map(r=>r.workerId)).size===x.rows.length,"Duplicate worker");
 // One optional new manual advance per worker per submission. Existing advances are never overwritten.
 const upadRowSchema=z.object({
- workerId:id,siteId:id,attendanceRevision:revision,accountId:id,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),amount:paiseSchema,
+ workerId:id,siteId:id,attendanceRevision:revision,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),amount:paiseSchema,
 });
 export const attendanceDaySchema=z.object({organizationId:id,date:dateOnlySchema,rows:z.array(attendanceRowSchema).max(maxBatch),upads:z.array(upadRowSchema).max(maxBatch).default([])}).superRefine((v,ctx)=>{
  const bad=()=>ctx.addIssue({code:"custom",path:["upads"],message:"Invalid or duplicate attendance/payment rows"});

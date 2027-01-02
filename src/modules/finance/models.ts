@@ -31,7 +31,7 @@ const entrySchema=new Schema({...base,creationKey:{type:String,required:true,imm
  source:{type:String,enum:["manual","worker"] as const,required:true,immutable:true},kind:{type:String,enum:entryKinds,required:true},date,amountPaise:amount,
  accountId:{type:oid,ref:"FinanceAccount",required:true},toAccountId:{type:oid,ref:"FinanceAccount",default:null},siteId:{type:oid,ref:"Site",default:null},
  categoryCode:{type:String,enum:categoryCodes,default:""},customCategoryId:{type:oid,ref:"FinanceCategory",default:null},
- party:txt(120),reference:txt(100),note:txt(500),status,voidReason:txt(300),workerPaymentId:{type:oid,ref:"WorkerPayment",default:null},
+ title:txt(120),party:txt(120),reference:txt(100),note:txt(500),status,voidReason:txt(300),workerPaymentId:{type:oid,ref:"WorkerPayment",default:null},
 },{timestamps:true});
 entrySchema.index({organizationId:1,creationKey:1},{unique:true});
 entrySchema.index({organizationId:1,workerPaymentId:1},{unique:true,partialFilterExpression:{workerPaymentId:{$type:"objectId"}}});
@@ -61,6 +61,14 @@ workerPaymentSchema.index({organizationId:1,ledgerEntryId:1},{unique:true});
 workerPaymentSchema.index({organizationId:1,workerId:1,date:1,status:1});
 workerPaymentSchema.index({organizationId:1,siteId:1,date:1});
 workerPaymentSchema.pre("validate",function(){if(this.status==="void"&&!cleanText(300,3).safeParse(this.voidReason).success)this.invalidate("voidReason","Missing reason");});
+// Independent labour payments. The legacy mirror collection is retained untouched.
+const labourPaymentSchema=new Schema({...base,creationKey:{type:String,required:true,immutable:true,match:/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/},
+ workerId:{type:oid,ref:"Worker",required:true,immutable:true},siteId:{type:oid,ref:"Site",required:true,immutable:true},date,amountPaise:amount,
+ type:{type:String,enum:["upad","paghar"] as const,required:true,immutable:true},note:txt(500),status,voidReason:txt(300),
+},{timestamps:true});
+labourPaymentSchema.index({organizationId:1,creationKey:1},{unique:true});
+labourPaymentSchema.index({organizationId:1,workerId:1,date:1,status:1});
+labourPaymentSchema.pre("validate",function(){if(this.status==="void"&&!cleanText(300,3).safeParse(this.voidReason).success)this.invalidate("voidReason","Missing reason");});
 function getModel<S extends Schema>(n:string,schema:S,collection:string):Model<InferSchemaType<S>>{
  schema.set("autoCreate",false);schema.set("autoIndex",false);
  return (models[n]??model(n,schema,collection)) as unknown as Model<InferSchemaType<S>>;
@@ -70,4 +78,5 @@ export const FinanceCategory=getModel("FinanceCategory",categorySchema,"finance_
 export const LedgerEntry=getModel("LedgerEntry",entrySchema,"ledger_entries");
 export const LedgerPosting=getModel("LedgerPosting",postingSchema,"ledger_postings");
 export const WorkerPayment=getModel("WorkerPayment",workerPaymentSchema,"worker_payments");
-export async function ensureFinanceIndexes(){await Promise.all([FinanceAccount,FinanceCategory,LedgerEntry,LedgerPosting,WorkerPayment].map(ensureModelIndexes));}
+export const LabourPayment=getModel("LabourPayment",labourPaymentSchema,"labour_payments");
+export async function ensureFinanceIndexes(){await Promise.all([FinanceAccount,FinanceCategory,LedgerEntry,LedgerPosting,WorkerPayment,LabourPayment].map(ensureModelIndexes));}

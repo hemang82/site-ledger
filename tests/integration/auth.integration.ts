@@ -705,8 +705,8 @@ describe("Phase 6 actual Hajari",()=>{
  });
 });
 
-describe("Phase 7 manual multi-account ledger and worker payment integration",()=>{
- it("posts exact balances, validates input and source scope, revises and cancels linked payments atomically",async()=>{
+describe("Manual multi-account ledger and frozen historical worker payments",()=>{
+ it("posts exact balances, validates scope, preserves historical linked payments",async()=>{
   const {FinanceAccount,LedgerEntry,LedgerPosting,WorkerPayment,FinanceCategory}=await import("@/modules/finance/models");
   const {saveAccount,saveBankEntry,saveFinancialEntry,voidFinancialEntry,saveFinanceCategory}=await import("@/modules/finance/actions");
   const {accountOptions,financeSites,categoryOptions,ledgerFilters,ledgerRead,payrollDetails}=await import("@/modules/finance/read");
@@ -747,36 +747,27 @@ describe("Phase 7 manual multi-account ledger and worker payment integration",()
   const ledger=await ledgerRead(ctx,ledgerFilters({},accounts,sites,cats),accounts,cats,1,25);
   expect(ledger.total).toBe(3);expect(ledger.cashIn).toBe("100000");expect(ledger.cashOut).toBe("10025");
   const filtered=await ledgerRead(ctx,ledgerFilters({account:hid,kind:"out"},accounts,sites,cats),accounts,cats,1,25);
-  expect(filtered.rows[0].runningBalance).toBe("289975");
+  expect(filtered.rows[0].runningBalance).toBe("269975");
   const upad=entry(aId,hid,{source:"worker",kind:"out",category:"labor",party:"",workerId:String(w._id),siteId:site,paymentType:"upad",mode:"bank_transfer",amount:"300.00"});
-  const paghar=entry(aId,sid,{...upad,creationKey:randomUUID(),accountId:sid,paymentType:"paghar",amount:"250.00",date:"2024-03-11"});
-  expect(await save({...upad,workerId:String(wb._id)})).toBe("finance_worker_unavailable");
-  expect(await save(upad)).toBe("finance_entry_saved");expect(await save(paghar)).toBe("finance_entry_saved");
-  const linked=await LedgerEntry.findOne({organizationId:aId,creationKey:upad.creationKey}).orFail(),payment=await WorkerPayment.findById(linked.workerPaymentId).orFail();
-  expect(String(payment.ledgerEntryId)).toBe(String(linked._id));expect(payment.amountPaise).toBe(30000);
-  expect(await balances()).toMatchObject({"QA HDFC":"239975","QA SBI":"45000"});
+  expect(await save(upad)).toBe("finance_legacy_locked");
+  // Seed a historical linked pair solely to test backward compatibility.
+  const linkedId=new mongoose.Types.ObjectId(),paymentId=new mongoose.Types.ObjectId();
+  const payment=await WorkerPayment.create({_id:paymentId,organizationId:a._id,ledgerEntryId:linkedId,workerId:w._id,workerNameSnapshot:w.name,accountId:h._id,siteId:w.siteId,date:"2024-03-10",amountPaise:30000,type:"upad",mode:"bank_transfer",createdBy:aUser._id,updatedBy:aUser._id});
+  const linked=await LedgerEntry.create({_id:linkedId,organizationId:a._id,creationKey:randomUUID(),source:"worker",kind:"out",date:payment.date,amountPaise:payment.amountPaise,accountId:h._id,siteId:w.siteId,categoryCode:"labor",workerPaymentId:payment._id,party:w.name,createdBy:aUser._id,updatedBy:aUser._id});
+  const posting=await LedgerPosting.create({organizationId:a._id,entryId:linked._id,accountId:h._id,revision:1,ordinal:0,effectiveDate:linked.date,signedPaise:-30000,operation:"apply",createdBy:aUser._id});
+  expect(await balances()).toMatchObject({"QA HDFC":"239975","QA SBI":"70000"});
   const statement=async()=>await payrollDetails(await requireTenant(),String(w._id),"2024-03-01","2024-03-31",1,25);
-  const earned=(await Attendance.find({organizationId:aId,workerId:w._id})).reduce((sum,x)=>sum+BigInt(x.wagePaise),BigInt(0));
-  expect((await statement())?.balance.payable).toBe(BigInt(w.openingBalancePaise)+earned-BigInt(55000));
-  const edit={...upad,recordId:String(linked._id),revision:"1",accountId:sid,amount:"350.00",date:"2024-03-12"};
-  const bankEdit={organizationId:aId,recordId:edit.recordId,revision:edit.revision,creationKey:edit.creationKey,accountId:edit.accountId,kind:"out",amount:edit.amount,date:edit.date,note:"QA worker correction"};
-  expect(await saveBankEntry("",form(bankEdit))).toBe("finance_entry_saved");expect(await saveBankEntry("",form(bankEdit))).toBe("finance_conflict");
-  expect(await balances()).toMatchObject({"QA HDFC":"269975","QA SBI":"10000"});
-  const changed=await WorkerPayment.findById(payment._id).orFail();expect(changed.amountPaise).toBe(35000);expect(String(changed.accountId)).toBe(sid);expect(changed.revision).toBe(2);
-  expect((await statement())?.balance.paid).toBe(BigInt(60000));
-  expect(await voidFinancialEntry("",form({organizationId:aId,recordId:String(linked._id),revision:"2",reason:"QA correction"}))).toBe("finance_entry_voided");
-  expect((await WorkerPayment.findById(payment._id))?.status).toBe("void");expect((await LedgerEntry.findById(linked._id))?.status).toBe("void");
-  expect(await balances()).toMatchObject({"QA HDFC":"269975","QA SBI":"45000"});
-  expect((await statement())?.balance.paid).toBe(BigInt(25000));
-  expect(await LedgerPosting.countDocuments({organizationId:aId,entryId:linked._id})).toBe(4);
-  const posting=await LedgerPosting.findOne({entryId:linked._id,revision:1}).orFail();
+  expect((await statement())?.balance.paid).toBe(BigInt(30000));
+  expect(await saveBankEntry("",form({organizationId:aId,recordId:String(linked._id),revision:"1",creationKey:linked.creationKey,accountId:hid,kind:"out",amount:"350",date:linked.date,title:"Legacy",note:""}))).toBe("finance_legacy_locked");
+  expect(await voidFinancialEntry("",form({organizationId:aId,recordId:String(linked._id),revision:"1",reason:"QA correction"}))).toBe("finance_legacy_locked");
+  expect(await balances()).toMatchObject({"QA HDFC":"239975","QA SBI":"70000"});
   try{
    await WorkerPayment.collection.updateOne({_id:payment._id},{$set:{amountPaise:1}});
    await LedgerPosting.collection.updateOne({_id:posting._id},{$set:{signedPaise:-1}});
    const broken=await checkRelationships(mongoose.connection.db!);
    expect(broken["worker_payments.ledger_mirror"]).toBe(1);expect(broken["ledger_postings.effective_balance"]).toBe(1);
   }finally{
-   await WorkerPayment.collection.updateOne({_id:payment._id},{$set:{amountPaise:changed.amountPaise}});
+   await WorkerPayment.collection.updateOne({_id:payment._id},{$set:{amountPaise:payment.amountPaise}});
    await LedgerPosting.collection.updateOne({_id:posting._id},{$set:{signedPaise:posting.signedPaise}});
   }
   await loginAs(emailB);
@@ -793,7 +784,7 @@ describe("Phase 7 manual multi-account ledger and worker payment integration",()
   expect(await save(entry(bId,hidden,{party:"QA Hidden entry"}))).toBe("finance_entry_saved");
   const oldManual=await LedgerEntry.findOne({organizationId:bId,party:"QA Hidden entry"}).orFail();
   await LedgerEntry.collection.updateOne({_id:oldManual._id},{$set:{siteId:new mongoose.Types.ObjectId(b2)}});
-  expect(await saveBankEntry("",form({organizationId:bId,recordId:String(oldManual._id),revision:"1",creationKey:oldManual.creationKey,accountId:hidden,kind:"in",amount:"1001.05",date:oldManual.date,note:"Legacy correction"}))).toBe("finance_entry_saved");
+  expect(await saveBankEntry("",form({organizationId:bId,recordId:String(oldManual._id),revision:"1",creationKey:oldManual.creationKey,accountId:hidden,kind:"in",amount:"1001.05",date:oldManual.date,title:"Legacy correction",note:"Legacy correction"}))).toBe("finance_entry_saved");
   expect(String((await LedgerEntry.findById(oldManual._id))?.siteId)).toBe(b2);
   // Legacy bank can now be selected without attaching any site to a new manual transaction.
   expect(await save(entry(bId,visible,{party:"QA Visible entry"}))).toBe("finance_entry_saved");
@@ -806,71 +797,67 @@ describe("Phase 7 manual multi-account ledger and worker payment integration",()
   expect(await save(entry(bId,hidden,{siteId:b1}))).toBe("no_access");
   expect(await save(entry(bId,visible,{siteId:b1,kind:"transfer",category:"",toAccountId:hidden}))).toBe("no_access");
   expect(await save(entry(bId,visible,{party:"QA denied entry"}))).toBe("no_access");
-  expect(await saveBankEntry("",form({organizationId:bId,recordId:"",revision:"0",creationKey:randomUUID(),accountId:visible,kind:"in",amount:"100",date:"2024-03-10",note:"QA denied bank entry"}))).toBe("no_access");
+  expect(await saveBankEntry("",form({organizationId:bId,recordId:"",revision:"0",creationKey:randomUUID(),accountId:visible,kind:"in",amount:"100",date:"2024-03-10",title:"Denied entry",note:"QA denied bank entry"}))).toBe("no_access");
   const scopedSites=await financeSites(scoped),scopedCats=await categoryOptions(scoped),visibleLedger=await ledgerRead(scoped,ledgerFilters({},scopedAccounts,scopedSites,scopedCats),scopedAccounts,scopedCats,1,25);
   expect(visibleLedger.rows).toEqual([]);
   expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
-  console.log("PASS multi-bank manual entries, exact individual balances, transfers, duplicate prevention, atomic rollback, linked Upad/Paghar edits and reversals, tenant isolation and posting reconciliation");
+  console.log("PASS multi-bank manual entries, exact individual balances, transfers, duplicate prevention, atomic rollback, frozen historical Upad/Paghar mirror, tenant isolation and posting reconciliation");
   state.jar.clear();
  },60000);
 });
 
 describe("Phase 7 Hajari end-of-day manual Upad batch",()=>{
- it("atomically saves attendance, multiple accounts and linked advances; protects retries, existing marks and tenant scope",async()=>{
-  const {FinanceAccount,LedgerEntry,LedgerPosting,WorkerPayment}=await import("@/modules/finance/models");
+ it("atomically saves attendance and independent advances; protects retries, existing marks and tenant scope",async()=>{
+  const {LedgerEntry,LedgerPosting,LabourPayment}=await import("@/modules/finance/models");
   const {accountOptions,payrollDetails}=await import("@/modules/finance/read");
   const {dailyUpadTotals}=await import("@/modules/attendance/read");
   const aUser=await User.findOne({email:emailA}).orFail(),bUser=await User.findOne({email:emailB}).orFail(),a=await Organization.findOne({ownerId:aUser._id}).orFail(),b=await Organization.findOne({ownerId:bUser._id}).orFail();
   const aId=String(a._id),bId=String(b._id),w=await Worker.findOne({organizationId:aId,name:"QA Worker A"}).orFail(),w2=await Worker.findOne({organizationId:aId,name:"QA Worker A2"}).orFail(),wb=await Worker.findOne({organizationId:bId,name:"QA Visible Worker B1"}).orFail();
-  const h=await FinanceAccount.findOne({organizationId:aId,name:"QA HDFC"}).orFail(),s=await FinanceAccount.findOne({organizationId:aId,name:"QA SBI"}).orFail(),bankB=await FinanceAccount.findOne({organizationId:bId,name:"QA Visible B Bank"}).orFail();
-  const hid=String(h._id),sid=String(s._id),day="2024-03-15",failedDay="2024-03-16";
+  const day="2024-03-15",failedDay="2024-03-16";
   const loginAs=async(email:string,password=pw)=>{state.jar.clear();await redirectTo(login("",form({email,password})),"/workspace");};
   const mark=(worker:typeof w,revision=0,status="P")=>({workerId:String(worker._id),siteId:String(worker.siteId),revision,workerRevision:worker.revision,status,otHalfHours:0,remark:"QA end of day"});
-  const pay=(worker:typeof w,accountId:string,amount:string,attendanceRevision=0)=>({workerId:String(worker._id),siteId:String(worker.siteId),attendanceRevision,creationKey:randomUUID(),accountId,amount});
+  const pay=(worker:typeof w,amount:string,attendanceRevision=0)=>({workerId:String(worker._id),siteId:String(worker.siteId),attendanceRevision,creationKey:randomUUID(),amount});
   const save=(organizationId:string,date:string,rows:unknown[],upads:unknown[])=>saveAttendance("",form({organizationId,date,rows:JSON.stringify(rows),upads:JSON.stringify(upads)}));
   await loginAs(emailA);
   const getBalances=async()=>Object.fromEntries((await accountOptions(await requireTenant())).map(x=>[x.name,BigInt(x.balance)]));
-  const initialBalances=await getBalances(),initialLedger=await LedgerEntry.countDocuments({organizationId:aId}),initialPostings=await LedgerPosting.countDocuments({organizationId:aId}),initialPayments=await WorkerPayment.countDocuments({organizationId:aId}),initialAudits=await Audit.countDocuments({organizationId:aId});
-  const first=pay(w,hid,"125.50"),second=pay(w2,sid,"90.00");
-  // The first payment and both marks would normally succeed. The second overdraft must roll everything back.
-  expect(await save(aId,failedDay,[mark(w),mark(w2)],[pay(w,hid,"50"),pay(w2,sid,"99999")])).toBe("finance_insufficient_balance");
+  const initialBalances=await getBalances(),initialLedger=await LedgerEntry.countDocuments({organizationId:aId}),initialPostings=await LedgerPosting.countDocuments({organizationId:aId}),initialPayments=await LabourPayment.countDocuments({organizationId:aId}),initialAudits=await Audit.countDocuments({organizationId:aId});
+  const first=pay(w,"125.50"),second=pay(w2,"90.00");
+  // A foreign worker in a batch must roll back the earlier valid mark.
+  expect(await save(aId,failedDay,[mark(w),mark(wb)],[pay(w,"50")])).toBe("attendance_worker_unavailable");
   expect(await Attendance.countDocuments({organizationId:aId,date:failedDay})).toBe(0);
-  expect(await LedgerEntry.countDocuments({organizationId:aId})).toBe(initialLedger);expect(await LedgerPosting.countDocuments({organizationId:aId})).toBe(initialPostings);expect(await WorkerPayment.countDocuments({organizationId:aId})).toBe(initialPayments);expect(await Audit.countDocuments({organizationId:aId})).toBe(initialAudits);
+  expect(await LedgerEntry.countDocuments({organizationId:aId})).toBe(initialLedger);expect(await LedgerPosting.countDocuments({organizationId:aId})).toBe(initialPostings);expect(await LabourPayment.countDocuments({organizationId:aId})).toBe(initialPayments);expect(await Audit.countDocuments({organizationId:aId})).toBe(initialAudits);
   expect(await getBalances()).toEqual(initialBalances);
-  expect(await save(aId,failedDay,[mark(w)],[pay(w,String(bankB._id),"10")])).toBe("finance_account_unavailable");
-  expect(await Attendance.countDocuments({organizationId:aId,date:failedDay})).toBe(0);
   // An absent or unmarked worker must not be fabricated by the payment payload.
-  expect(await save(aId,failedDay,[],[pay(w,hid,"10",1)])).toBe("attendance_upad_mark_required");
+  expect(await save(aId,failedDay,[],[pay(w,"10",1)])).toBe("attendance_upad_mark_required");
   expect(await save(aId,day,[mark(w),mark(w2,0,"H")],[first,second])).toBe("attendance_upad_saved");
   expect(await Attendance.countDocuments({organizationId:aId,date:day})).toBe(2);
-  const linked=await LedgerEntry.find({organizationId:aId,date:day,source:"worker"}).sort({amountPaise:1}).lean();
-  expect(linked.map(e=>e.amountPaise)).toEqual([9000,12550]);
-  const payments=await WorkerPayment.find({organizationId:aId,date:day}).lean();
-  expect(payments).toHaveLength(2);
-  for(const p of payments){const e=linked.find(x=>String(x._id)===String(p.ledgerEntryId));expect(String(e?.workerPaymentId)).toBe(String(p._id));expect(p.mode).toBe("bank_transfer");expect(e?.amountPaise).toBe(p.amountPaise);expect(String(e?.accountId)).toBe(String(p.accountId));}
-  expect(await getBalances()).toMatchObject({"QA HDFC":initialBalances["QA HDFC"]-BigInt(12550),"QA SBI":initialBalances["QA SBI"]-BigInt(9000)});
+  expect(await LedgerEntry.countDocuments({organizationId:aId})).toBe(initialLedger);
+  expect(await LedgerPosting.countDocuments({organizationId:aId})).toBe(initialPostings);
+  const payments=await LabourPayment.find({organizationId:aId,date:day}).lean();
+  expect(payments.map(p=>p.amountPaise).sort((a,b)=>a-b)).toEqual([9000,12550]);
+  expect(await getBalances()).toEqual(initialBalances);
   const ctx=await requireTenant(),totals=await dailyUpadTotals(ctx,day,[w._id,w2._id]);expect(totals.get(String(w._id))).toBe("12550");expect(totals.get(String(w2._id))).toBe("9000");
   const p=await payrollDetails(ctx,String(w._id),day,day,1,25);expect(p?.balance.earned).toBe(BigInt(w.dailyRatePaise));expect(p?.balance.paid).toBe(BigInt(12550));
   // Replaying a combined batch with old mark revisions cannot duplicate credits or debits.
   expect(await save(aId,day,[mark(w),mark(w2,0,"H")],[first,second])).toBe("attendance_conflict");
-  expect(await WorkerPayment.countDocuments({organizationId:aId,date:day})).toBe(2);
-  const extra=pay(w,hid,"25.00",1);
+  expect(await LabourPayment.countDocuments({organizationId:aId,date:day})).toBe(2);
+  const extra=pay(w,"25.00",1);
   const concurrent=await Promise.all([save(aId,day,[],[extra]),save(aId,day,[],[extra])]);
   expect(concurrent.sort()).toEqual(["attendance_upad_conflict","attendance_upad_saved"]);
   expect((await Attendance.findOne({organizationId:aId,date:day,workerId:w._id}))?.revision).toBe(1);
-  expect(await WorkerPayment.countDocuments({organizationId:aId,date:day})).toBe(3);
-  expect(await save(aId,day,[mark(w,1,"H")],[pay(w,hid,"10",1)])).toBe("attendance_upad_saved");
+  expect(await LabourPayment.countDocuments({organizationId:aId,date:day})).toBe(3);
+  expect(await save(aId,day,[mark(w,1,"H")],[pay(w,"10",1)])).toBe("attendance_upad_saved");
   expect((await Attendance.findOne({organizationId:aId,date:day,workerId:w._id}))?.revision).toBe(2);
   expect((await dailyUpadTotals(await requireTenant(),day,[w._id])).get(String(w._id))).toBe("16050");
-  expect(await save(aId,day,[],[pay(w,hid,"1",1)])).toBe("attendance_upad_mark_required");
-  expect(await getBalances()).toMatchObject({"QA HDFC":initialBalances["QA HDFC"]-BigInt(16050),"QA SBI":initialBalances["QA SBI"]-BigInt(9000)});
+  expect(await save(aId,day,[],[pay(w,"1",1)])).toBe("attendance_upad_mark_required");
+  expect(await getBalances()).toEqual(initialBalances);
   await loginAs(emailStaff,"integration-new-password-456");
   const restricted=await requireTenant();
   expect((await dailyUpadTotals(restricted,day,[w._id,wb._id])).size).toBe(0);
-  expect(await save(bId,day,[mark(wb)],[pay(wb,String(bankB._id),"10")])).toBe("no_access");
+  expect(await save(bId,day,[mark(wb)],[pay(wb,"10")])).toBe("no_access");
   expect(await Attendance.countDocuments({organizationId:bId,date:day})).toBe(0);
   expect(Object.values(await checkRelationships(mongoose.connection.db!)).every(v=>v===0)).toBe(true);
-  console.log("PASS atomic end-of-day Hajari/Upad, different accounts, rollback on insufficient balance or foreign account, saved-mark-only payment, replay protection, daily totals and scoped denial");
+  console.log("PASS atomic end-of-day Hajari/Upad, no account dependency, rollback on foreign worker, saved-mark-only payment, replay protection, daily totals and scoped denial");
   state.jar.clear();
  },60000);
 });
@@ -879,7 +866,7 @@ describe("Simple company-wide bank statement",()=>{
  it("keeps exact site-free bank credits/debits, separate histories, correction/reversal and legacy reconciliation",async()=>{
   const {FinanceAccount,LedgerEntry,LedgerPosting}=await import("@/modules/finance/models");
   const {saveAccount,saveBankEntry,voidFinancialEntry}=await import("@/modules/finance/actions");
-  const {accountOptions,bankStatementFilters,ledgerRead}=await import("@/modules/finance/read");
+  const {accountOptions,bankStatementFilters,ledgerRead,statementSummary}=await import("@/modules/finance/read");
   const aUser=await User.findOne({email:emailA}).orFail(),org=await Organization.findOne({ownerId:aUser._id}).orFail(),organizationId=String(org._id);
   state.jar.clear();await redirectTo(login("",form({email:emailA,password:pw})),"/workspace");
   const account=(name:string,openingBalance:string)=>({organizationId,name,openingBalance,recordId:"",revision:"0",type:"bank",last4:"",ifsc:"",openingDate:"2024-01-01"});
@@ -887,7 +874,7 @@ describe("Simple company-wide bank statement",()=>{
   expect(await saveAccount("",form(account("QA Zulu Bank","200.00")))).toBe("finance_account_saved");
   const a=await FinanceAccount.findOne({organizationId,name:"QA Zeta Bank"}).orFail(),b=await FinanceAccount.findOne({organizationId,name:"QA Zulu Bank"}).orFail(),aid=String(a._id),bid=String(b._id);
   expect(a.siteId).toBeNull();expect(b.siteId).toBeNull();
-  const input=(accountId:string,kind:string,amount:string,date:string,note:string)=>({organizationId,recordId:"",revision:"0",creationKey:randomUUID(),accountId,kind,amount,date,note});
+  const input=(accountId:string,kind:string,amount:string,date:string,note:string)=>({organizationId,recordId:"",revision:"0",creationKey:randomUUID(),accountId,kind,amount,date,title:note,note});
   const save=(v:Record<string,string>)=>saveBankEntry("",form(v));
   const earlier=input(aid,"in","500.25","2024-01-05","QA bank deposit"),later=input(aid,"out","140.10","2024-02-01","QA bank withdrawal");
   expect(await save({...earlier,siteId:String((await Site.findOne({organizationId}).orFail())._id)})).toBe("finance_bank_only");
@@ -901,8 +888,10 @@ describe("Simple company-wide bank statement",()=>{
   const ctx=await requireTenant(),read=async(accountId:string,raw:Record<string,unknown>={})=>{const accounts=await accountOptions(ctx);return ledgerRead(ctx,bankStatementFilters({...raw,account:accountId},accounts),accounts,[],1,25);};
   const statement=await read(aid),other=await read(bid);
   expect(statement.rows.map(x=>x.runningBalance)).toEqual(["136015","150025"]);expect(statement.cashIn).toBe("50025");expect(statement.cashOut).toBe("14010");
+  expect(await statementSummary(ctx,(await accountOptions(ctx)).find(x=>x.id===aid)!,"2024-02-01","2024-02-29")).toEqual({opening:"150025",closing:"136015"});
+  expect((await read(aid,{q:"QA bank deposit",kind:"in"})).rows[0].title).toBe("QA bank deposit");
   expect(other.rows.map(x=>x.note)).toEqual(["Other bank only"]);
-  expect((await read(aid,{from:"2024-02-01",site:"not-a-site",kind:"in",source:"worker"})).rows.map(x=>x.runningBalance)).toEqual(["136015"]);
+  expect((await read(aid,{from:"2024-02-01",site:"not-a-site",kind:"out",source:"worker"})).rows.map(x=>x.runningBalance)).toEqual(["136015"]);
   expect(await LedgerEntry.countDocuments({organizationId,accountId:a._id,siteId:{$ne:null}})).toBe(0);
   const legacyH=await FinanceAccount.findOne({organizationId,name:"QA HDFC"}).orFail(),legacyS=await FinanceAccount.findOne({organizationId,name:"QA SBI"}).orFail();
   const hs=await read(String(legacyH._id)),ss=await read(String(legacyS._id));
@@ -923,7 +912,7 @@ describe("Simple company-wide bank statement",()=>{
 
 describe("Contractor daily trade-group register",()=>{
  it("keeps separate labour/centering attendance and exact day Upad totals across pages, filters and historical trade changes",async()=>{
-  const {FinanceAccount,LedgerEntry,WorkerPayment}=await import("@/modules/finance/models");
+  const {LedgerEntry,LabourPayment}=await import("@/modules/finance/models");
   const {WorkerTrade}=await import("@/modules/labor/models");
   const aUser=await User.findOne({email:emailA}).orFail(),org=await Organization.findOne({ownerId:aUser._id}).orFail(),organizationId=String(org._id);
   const existing=await Worker.findOne({organizationId,name:"QA Worker A"}).orFail(),siteId=String(existing.siteId);
@@ -935,7 +924,6 @@ describe("Contractor daily trade-group register",()=>{
   expect(await create(q+" Centering","centering","900.25")).toBe("worker_saved");
   expect(await create(q+" Custom",String(trade._id),"700")).toBe("worker_saved");
   const majoor=await Worker.findOne({organizationId,name:q+" Majoor"}).orFail(),centering=await Worker.findOne({organizationId,name:q+" Centering"}).orFail(),custom=await Worker.findOne({organizationId,name:q+" Custom"}).orFail();
-  const account=await FinanceAccount.findOne({organizationId,name:"QA Zeta Bank"}).orFail();
   const ctx=await requireTenant();
   const get=(tradeKey="",page=1,size=50,date=day)=>dailyAttendance(ctx,date,siteId,page,size,tradeKey,q);
   const blank=await get();
@@ -948,7 +936,7 @@ describe("Contractor daily trade-group register",()=>{
   expect(await Attendance.countDocuments({organizationId,date:day})).toBe(1);
   expect((await Attendance.findOne({organizationId,date:day,workerId:centering._id}).orFail()).tradeKeySnapshot).toBe("centering");
   const row=(w:typeof majoor,status:string,revision=0)=>({workerId:String(w._id),siteId,revision,workerRevision:w.revision,status,otHalfHours:0,remark:""});
-  const upad=(w:typeof majoor,amount:string,attendanceRevision:number)=>({workerId:String(w._id),siteId,accountId:String(account._id),amount,attendanceRevision,creationKey:randomUUID()});
+  const upad=(w:typeof majoor,amount:string,attendanceRevision:number)=>({workerId:String(w._id),siteId,amount,attendanceRevision,creationKey:randomUUID()});
   const save=(rows:unknown[],upads:unknown[])=>saveAttendance("",form({organizationId,date:day,rows:JSON.stringify(rows),upads:JSON.stringify(upads)}));
   expect(await save([row(majoor,"H")],[upad(majoor,"100.50",0),upad(centering,"250.25",1)])).toBe("attendance_upad_saved");
   expect(await save([],[upad(centering,"50",1)])).toBe("attendance_upad_saved");
@@ -958,13 +946,24 @@ describe("Contractor daily trade-group register",()=>{
   const cent=await get("centering");expect(cent.rows[0]).toMatchObject({status:"P",wagePaise:90025,savedUpad:"30025",tradeKey:"centering",tradeFallback:false});expect(cent.upad).toBe("30025");expect(cent.wage).toBe("90025");
   const maj=await get("helper");expect(maj.rows[0]).toMatchObject({status:"H",wagePaise:30000,savedUpad:"10050"});expect(maj.upad).toBe("10050");
   expect((await get(String(trade._id))).rows[0]).toMatchObject({status:null,savedUpad:"0",tradeKey:String(trade._id)});
-  expect(await WorkerPayment.countDocuments({organizationId,date:day,workerId:{$in:[majoor._id,centering._id]},type:"upad",status:"posted"})).toBe(3);
-  expect(await LedgerEntry.countDocuments({organizationId,date:day,accountId:account._id,source:"worker",status:"posted"})).toBe(3);
+  expect(await LabourPayment.countDocuments({organizationId,date:day,workerId:{$in:[majoor._id,centering._id]},type:"upad",status:"posted"})).toBe(3);
+  expect(await LedgerEntry.countDocuments({organizationId,date:day,source:"worker",status:"posted"})).toBe(0);
   // A voided advance never contributes to the selected-day total.
-  const {voidFinancialEntry}=await import("@/modules/finance/actions");
-  const additional=await WorkerPayment.findOne({organizationId,date:day,workerId:centering._id,amountPaise:5000}).orFail();
-  expect(await voidFinancialEntry("",form({organizationId,recordId:String(additional.ledgerEntryId),revision:"1",reason:"QA cancelled additional advance"}))).toBe("finance_entry_voided");
+  const {voidLabourPayment,settleLabour}=await import("@/modules/finance/labour-actions");
+  const additional=await LabourPayment.findOne({organizationId,date:day,workerId:centering._id,amountPaise:5000}).orFail();
+  expect(await voidLabourPayment("",form({organizationId,recordId:String(additional._id),revision:"1",reason:"QA cancelled additional advance"}))).toBe("labour_payment_voided");
   expect((await get("centering")).upad).toBe("25025");
+  const {payrollDetails,accountOptions}=await import("@/modules/finance/read");
+  const bankBefore=await accountOptions(ctx),settlement=(amount:string,expectedDue:string)=>({organizationId,workerId:String(centering._id),date:day,creationKey:randomUUID(),amount,expectedDue,note:"QA settlement"});
+  expect(await settleLabour("",form(settlement("651","65000")))).toBe("labour_due_changed");
+  const part=settlement("150","65000");
+  expect(await settleLabour("",form(part))).toBe("labour_settled");
+  expect(await settleLabour("",form(part))).toBe("finance_already_saved");
+  expect((await payrollDetails(ctx,String(centering._id),day,day,1,25))?.balance.payable).toBe(BigInt(50000));
+  expect(await settleLabour("",form(settlement("500","50000")))).toBe("labour_settled");
+  expect((await payrollDetails(ctx,String(centering._id),day,day,1,25))?.balance.payable).toBe(BigInt(0));
+  expect(await accountOptions(ctx)).toEqual(bankBefore);
+
   // A later master trade change affects future marks, not previously saved categories or rates.
   expect(await saveWorker("",form({organizationId,recordId:String(centering._id),revision:String(centering.revision),creationKey:centering.creationKey,name:centering.name,phone:"",trade:"helper",siteId,contractorId:"",dailyRate:"800",otRate:"0",openingBalance:"0",joinedOn:centering.joinedOn,notes:""}))).toBe("worker_saved");
   expect((await get("centering")).rows.map(r=>r.name)).toEqual([centering.name]);

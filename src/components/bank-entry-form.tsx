@@ -10,7 +10,7 @@ import type en from "@/messages/en.json";
 
 type T=typeof en;
 export type BankChoice=Pick<AccountOption,"id"|"name"|"active"|"balance"|"openingDate">;
-type EditableEntry=Pick<EntryValues,"id"|"revision"|"creationKey"|"accountId"|"amountPaise"|"date"|"note"|"source">&{kind:"in"|"out"};
+type EditableEntry=Pick<EntryValues,"id"|"revision"|"creationKey"|"accountId"|"amountPaise"|"date"|"note"|"title"|"source">&{kind:"in"|"out"};
 function requestKey(){
  const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
  const h=Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
@@ -22,11 +22,11 @@ export function BankAccountPicker({t,accounts,selected}:{t:T;accounts:BankChoice
 }
 export function BankEntryForm({t,organizationId,today,selected,accounts,creationKey,entry}:{t:T;organizationId:string;today:string;selected:string;accounts:BankChoice[];creationKey:string;entry?:EditableEntry}){
  const [kind,setKind]=useState<"in"|"out">(entry?.kind??"out");
- const [accountId,setAccountId]=useState(entry?.accountId??selected),[date,setDate]=useState(entry?.date??today),[amount,setAmount]=useState(entry?decimalMoney(entry.amountPaise):""),[note,setNote]=useState(entry?.note??""),[key,setKey]=useState(creationKey);
+ const [accountId,setAccountId]=useState(entry?.accountId??selected),[date,setDate]=useState(entry?.date??today),[amount,setAmount]=useState(entry?decimalMoney(entry.amountPaise):""),[title,setTitle]=useState(entry?.title||""),[note,setNote]=useState(entry?.note??""),[key,setKey]=useState(creationKey);
  const available=accounts.filter(a=>a.active||a.id===entry?.accountId),account=available.find(a=>a.id===accountId);
  const [state,submit,pending]=useActionState(async (_:string,form:FormData)=>{
   const code=await saveBankEntry("",form);
-  if(!entry&&(code==="finance_entry_saved"||code==="finance_already_saved")){setAmount("");setNote("");setKey(requestKey());}
+  if(!entry&&(code==="finance_entry_saved"||code==="finance_already_saved")){setAmount("");setTitle("");setNote("");setKey(requestKey());}
   return code;
  },"");
  const linked=entry?.source==="worker";
@@ -39,7 +39,8 @@ export function BankEntryForm({t,organizationId,today,selected,accounts,creation
     <label className="master-field">{t.finance_amount}<input name="amount" inputMode="decimal" pattern="[0-9]{1,12}([.][0-9]{1,2})?" maxLength={15} required placeholder="0.00" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
     <label className="master-field">{t.finance_date}<input name="date" type="date" min={account?.openingDate??"1900-01-01"} max={today} required value={date} onChange={e=>setDate(e.target.value)}/></label>
    </div>
-   <label className="master-field">{t.finance_bank_note}<input name="note" value={note} maxLength={500} onChange={e=>setNote(e.target.value)} /></label>
+   <label className="master-field">{t.finance_title}<input name="title" required value={title} maxLength={120} onChange={e=>setTitle(e.target.value)} /></label>
+   <label className="master-field">{t.finance_description}<textarea name="note" rows={3} value={note} maxLength={500} onChange={e=>setNote(e.target.value)} /></label>
    <button className="button bank-entry-save" disabled={!account||pending}>{pending?t.pending_action:entry?t.save:kind==="in"?t.finance_bank_save_in:t.finance_bank_save_out}</button>
   </fieldset>
   <FinanceFeedback t={t} code={state}/>

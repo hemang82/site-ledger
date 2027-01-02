@@ -20,6 +20,11 @@ const references = [
   ["ledger_postings","createdBy","users"],
   ["ledger_postings","entryId","ledger_entries"],
   ["ledger_postings","accountId","finance_accounts"],
+  ["labour_payments","organizationId","organizations"],
+  ["labour_payments","createdBy","users"],
+  ["labour_payments","updatedBy","users"],
+  ["labour_payments","workerId","workers"],
+  ["labour_payments","siteId","sites"],
   ["worker_payments","organizationId","organizations"],
   ["worker_payments","createdBy","users"],
   ["worker_payments","updatedBy","users"],
@@ -160,7 +165,7 @@ export async function checkRelationships(db) {
   ]).toArray();
   results["attendance.calculated_wage"]=badWages?.violations??0;
 
-  for(const [collection,field,target,optional] of references.filter(([c,,t])=>["finance_accounts","ledger_entries","ledger_postings","worker_payments"].includes(c)&&!["organizations","users"].includes(t))){
+  for(const [collection,field,target,optional] of references.filter(([c,,t])=>["finance_accounts","ledger_entries","ledger_postings","worker_payments","labour_payments"].includes(c)&&!["organizations","users"].includes(t))){
     const [row]=await db.collection(collection).aggregate([
       ...(optional?[{$match:{[field]:{$exists:true,$ne:null}}}]:[]),
       {$lookup:{from:target,let:{id:"$"+field,org:"$organizationId"},pipeline:[{$match:{$expr:{$and:[{$eq:["$_id","$$id"]},{$eq:["$organizationId","$$org"]}]}}}],as:"related"}},
@@ -168,7 +173,8 @@ export async function checkRelationships(db) {
     ]).toArray();
     results[collection+"."+field+"_same_tenant"]=row?.violations??0;
   }
-  // Both directions must exist, share the same tenant and reflect exactly the same payment.
+  results["labour_payments.independent"]=await db.collection("labour_payments").countDocuments({$or:[{accountId:{$exists:true}},{ledgerEntryId:{$exists:true}}]});
+  // Historical pairs remain immutable; validate both directions and their original amounts.
   const [links]=await db.collection("worker_payments").aggregate([
     {$lookup:{from:"ledger_entries",localField:"ledgerEntryId",foreignField:"_id",as:"entry"}},
     {$unwind:{path:"$entry",preserveNullAndEmptyArrays:true}},

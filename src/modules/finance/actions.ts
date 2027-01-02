@@ -5,7 +5,7 @@ import {requireTenant,hasPermission} from "../auth/session";
 import {authorizeMaster,MasterError} from "../masters/access";
 import {nameKey} from "../masters/policy";
 import {indiaToday} from "../billing/read";
-import {FinanceAccount,FinanceCategory,LedgerEntry,LedgerPosting,WorkerPayment} from "./models";
+import {FinanceAccount,FinanceCategory,LedgerEntry,LedgerPosting} from "./models";
 import {accountInput,activeInput,categoryInput,entryInput,bankEntryInput,voidInput} from "./policy";
 import {enforceFinanceFeature} from "./access";
 import {assertAccountBalances} from "./balances";
@@ -91,10 +91,8 @@ export async function saveBankEntry(_:string,form:FormData):Promise<string>{
   const old=p.recordId?await LedgerEntry.findOne({_id:p.recordId,organizationId:p.organizationId,revision:p.revision,status:"posted"}).session(session):null;
   if(p.recordId&&!old||old?.kind==="transfer")throw new MasterError("finance_conflict");
   if(old)await checkOld(auth,old,"ledger.post",session);
-  const pay=old?.source==="worker"?await WorkerPayment.findOne({_id:old.workerPaymentId,ledgerEntryId:old._id,organizationId:p.organizationId,revision:old.revision,status:"posted"}).session(session):null;
-  if(old?.source==="worker"&&(!pay||p.kind!=="out"))throw new MasterError("finance_conflict");
   const category=old?.kind===p.kind?(old.categoryCode==="custom"?String(old.customCategoryId??""):old.categoryCode??""):(p.kind==="in"?"other_income":"other_expense");
-  await writeFinancialEntry(ctx,auth,{...p,source:old?.source??"manual",toAccountId:"",siteId:String(old?.siteId??""),category,party:old?.source==="worker"?"":old?.party??"",reference:old?.reference??"",workerId:String(pay?.workerId??""),paymentType:pay?.type??"",mode:pay?.mode??""},session);
+  await writeFinancialEntry(ctx,auth,{...p,source:"manual",toAccountId:"",siteId:String(old?.siteId??""),category,party:old?.party??"",reference:old?.reference??"",workerId:"",paymentType:"",mode:""},session);
  });}catch(e){const code=errorCode(e);if(code==="finance_already_saved")refresh();return code;}refresh();return "finance_entry_saved";
 }
 export async function voidFinancialEntry(_:string,form:FormData):Promise<string>{
@@ -106,10 +104,7 @@ export async function voidFinancialEntry(_:string,form:FormData):Promise<string>
   const auth=await authorizeMaster(ctx,session,"ledger.reverse",undefined,"ledger.view");
   await checkOld(auth,entry,"ledger.reverse",session);
   const prior=auditShape(entry),legs=entryLegs(entry);
-  const pay=entry.workerPaymentId?await WorkerPayment.findOne({_id:entry.workerPaymentId,organizationId:p.organizationId,ledgerEntryId:entry._id,revision:entry.revision,status:"posted"}).session(session):null;
-  if(entry.source==="worker"&&!pay)throw new MasterError("finance_conflict");
   entry.status="void";entry.voidReason=p.reason;entry.revision++;entry.updatedBy=ctx.user._id;await entry.save({session});
-  if(pay){pay.status="void";pay.voidReason=p.reason;pay.revision=entry.revision;pay.updatedBy=ctx.user._id;await pay.save({session});}
   await LedgerPosting.insertMany(legs.map((l,ordinal)=>({...l,signedPaise:-l.signedPaise,organizationId:p.organizationId,entryId:entry._id,revision:entry.revision,ordinal,effectiveDate:entry.date,operation:"reverse" as const,createdBy:ctx.user._id})),{session,ordered:true});
   await assertAccountBalances(p.organizationId,legs.map(l=>l.accountId),session);
   await audit(ctx,session,"finance.entry.void",entry._id,{before:prior,after:auditShape(entry),source:entry.source,workerPaymentId:entry.workerPaymentId??null});

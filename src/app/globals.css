@@ -255,3 +255,28 @@ select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 @media(min-width:640px){.hajari-filter{grid-template-columns:repeat(2,minmax(0,1fr))}.hajari-group .hajari-row{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}.hajari-group .hajari-upad-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:1200px){.hajari-filter{grid-template-columns:minmax(140px,1fr) minmax(140px,1fr) minmax(140px,1fr) auto}.hajari-group .hajari-row{grid-template-columns:minmax(150px,1fr) minmax(240px,1.35fr) minmax(235px,1.25fr)}.hajari-group .hajari-upad-row{grid-column:auto;border-top:0;padding-top:0;grid-template-columns:repeat(2,minmax(0,1fr))}.hajari-group .hajari-more{padding-top:2px}}
 @media(max-width:520px){.hajari-counts{grid-template-columns:repeat(2,minmax(0,1fr))}.hajari-save{justify-items:stretch}.hajari-save .button{width:100%}.hajari-group-header{padding:10px}.hajari-summary-money{gap:6px}.hajari-summary-money .hajari-metric{padding:9px}}
+
+/* Compact ERP statement, matching Midnight Sapphire shell on desktop and mobile. */
+.bank-current-balance{background:linear-gradient(115deg,#14284b,#233c64);color:#e5edff;border:1px solid #3e5780;box-shadow:0 5px 15px #1023421a}
+.bank-current-balance strong{color:#fff}
+.erp-new-entry summary{display:flex;align-items:center;gap:10px;cursor:pointer;color:var(--primary)}
+.erp-period-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.erp-period-grid>div{display:grid;gap:4px;padding:10px;border:1px solid var(--line);border-radius:10px;min-width:0}
+.erp-period-grid span{font-size:12px;color:var(--muted)}.erp-period-grid strong{font-size:clamp(.85rem,2.4vw,1.1rem);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.erp-ledger{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.erp-ledger-heading,.erp-ledger-row{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));gap:7px;align-items:center;padding:10px 8px}
+.erp-ledger-heading{font-weight:600;font-size:11px;background:#22395e;color:#e5edff}
+.erp-ledger-heading>span:not(:first-child),.erp-ledger-row>strong{text-align:right}
+.erp-ledger-row{border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.erp-ledger-row>strong{font-size:clamp(.65rem,2.5vw,.9rem);overflow-wrap:anywhere}
+.erp-date{padding:7px 10px;background:var(--primary-soft);color:var(--primary-hover);font-weight:600;font-size:12px;border-bottom:1px solid var(--line)}
+.erp-row-title{display:flex;align-items:center;gap:2px;text-align:left;font-size:12px;font-weight:650;color:var(--ink);cursor:pointer;background:none;border:0;padding:5px 0;min-height:36px;width:100%}.erp-row-title span{overflow-wrap:anywhere;min-width:0}.erp-row-title svg{flex-shrink:0;color:var(--primary)}
+.erp-row-title:hover{text-decoration:underline}
+.erp-dialog{position:fixed;inset:0;margin:auto;max-width:min(560px,calc(100vw - 24px));width:100%;max-height:90dvh;overflow-y:auto;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:inherit;box-shadow:0 24px 80px #0005}
+.erp-dialog::backdrop{background:#07152fb0;backdrop-filter:blur(3px)}
+.erp-detail-list{display:grid;gap:12px}.erp-detail-list>div{display:grid;gap:4px;border-bottom:1px solid var(--line);padding-bottom:8px;overflow-wrap:anywhere}.erp-detail-list dt{font-size:12px;color:var(--muted)}.erp-detail-list dd{white-space:pre-wrap;font-weight:550}
+@media(min-width:740px){.erp-period-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.erp-ledger-heading,.erp-ledger-row{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));padding:12px 16px;gap:16px}.erp-ledger-heading,.erp-row-title{font-size:14px}}
+@media(max-width:600px){.erp-dialog{margin:auto 0 0;max-width:100%;border-radius:18px 18px 0 0;max-height:90dvh;padding:16px 16px max(16px,env(safe-area-inset-bottom))}.erp-ledger-row{gap:4px;padding:9px 5px}.erp-ledger-heading{gap:4px;padding:9px 5px}.erp-row-title svg{display:none}}
+.erp-row-button{width:100%;background:transparent;color:inherit;cursor:pointer;border:none;border-bottom:1px solid var(--line);text-align:right}
+.erp-row-button:hover,.erp-row-button:focus-visible{background:var(--primary-soft)}
+.erp-row-title{min-height:unset;padding:0;display:flex}

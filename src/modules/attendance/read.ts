@@ -3,7 +3,7 @@ import {Types,type PipelineStage} from "mongoose";
 import {Attendance} from "./models";
 import {Worker} from "../labor/models";
 import {searchPattern} from "../masters/policy";
-import {WorkerPayment} from "../finance/models";
+import {WorkerPayment,LabourPayment} from "../finance/models";
 import {canListPayroll} from "../finance/access";
 import {Site} from "../masters/models";
 import {attendanceSiteScope,attendanceScope,canViewAttendanceReport} from "./access";
@@ -49,12 +49,12 @@ export async function dailyAttendance(ctx:TenantContext,date:string,site:string,
  // is excluded from the blank roster, without exposing the hidden mark.
  const match={organizationId:org,date,siteId:{$in:allowed}};
  const paymentStages:PipelineStage[]=showUpad?[
-  {$lookup:{from:WorkerPayment.collection.name,let:{worker:"$workerId"},pipeline:[
+  ...[WorkerPayment,LabourPayment].map((model,i):PipelineStage=>({$lookup:{from:model.collection.name,let:{worker:"$workerId"},pipeline:[
    {$match:{organizationId:org,date,status:"posted",type:"upad",$expr:{$eq:["$workerId","$$worker"]}}},
    {$group:{_id:null,total:{$sum:{$toDecimal:{$toLong:"$amountPaise"}}}}}
-  ],as:"dailyUpad"}},
-  {$set:{savedUpad:{$toString:{$ifNull:[{$arrayElemAt:["$dailyUpad.total",0]},{$toDecimal:0}]}}}},
-  {$unset:"dailyUpad"}
+  ],as:"dailyUpad"+i}})),
+  {$set:{savedUpad:{$toString:{$add:[{$ifNull:[{$arrayElemAt:["$dailyUpad0.total",0]},{$toDecimal:0}]},{$ifNull:[{$arrayElemAt:["$dailyUpad1.total",0]},{$toDecimal:0}]}]}}}},
+  {$unset:["dailyUpad0","dailyUpad1"]}
  ]:[];
  const [result]=await Attendance.aggregate<{rows:DayRecord[];groups:GroupRow[]}>([
   {$match:match},...markedProjection(org),
@@ -102,8 +102,9 @@ export async function attendanceReport(ctx:TenantContext,mode:"day"|"month",date
 /** Posted advances for the selected day, across all sites, visible only to full-payroll readers. */
 export async function dailyUpadTotals(ctx:TenantContext,date:string,workerIds:Types.ObjectId[]){
  if(!canListPayroll(ctx)||!workerIds.length)return new Map<string,string>();
+ const match={organizationId:ctx.organization._id,date,workerId:{$in:workerIds},status:"posted",type:"upad"};
  const rows=await WorkerPayment.aggregate<{_id:Types.ObjectId;total:Types.Decimal128}>([
-  {$match:{organizationId:ctx.organization._id,date,workerId:{$in:workerIds},status:"posted",type:"upad"}},
+  {$match:match},{$unionWith:{coll:LabourPayment.collection.name,pipeline:[{$match:match}]}},
   {$group:{_id:"$workerId",total:{$sum:{$toDecimal:{$toLong:"$amountPaise"}}}}},
  ]);
  return new Map(rows.map(r=>[String(r._id),r.total.toString()]));

@@ -27,17 +27,17 @@ describe("manual ledger and payroll policy",()=>{
  it("keeps exact worker carry-forward and allows an excess advance",()=>{
   expect(payrollBalance(-BigInt(12560),BigInt(100000),BigInt(20000),BigInt(80000),BigInt(40000))).toEqual({carried:BigInt(67440),earned:BigInt(80000),paid:BigInt(40000),payable:BigInt(107440)});
   expect(payrollBalance(BigInt(0),BigInt(0),BigInt(0),BigInt(100),BigInt(200)).payable).toBe(-BigInt(100));
-  expect(ledgerFeatureAllowed({features:["workers"]})).toBe(false);expect(payrollFeatureAllowed({features:["ledger"]})).toBe(false);expect(payrollFeatureAllowed({features:["ledger","workers"]})).toBe(true);
+  expect(ledgerFeatureAllowed({features:["workers"]})).toBe(false);expect(payrollFeatureAllowed({features:["ledger"]})).toBe(false);expect(payrollFeatureAllowed({features:["workers"]})).toBe(true);expect(payrollFeatureAllowed({features:["ledger","workers"]})).toBe(true);
  });
  it("requires scope and all-site payroll rights",()=>{
   const ctx={organization:{_id:org},membership:{organizationId:org,siteAccess:"assigned",assignedSiteIds:[site]},owner:false,permissions:["accounts.view","ledger.view","ledger.post","payroll.view","payroll.post"]} as unknown as TenantContext;
   expect(canListAccounts(ctx)).toBe(false);expect(canListLedger(ctx)).toBe(false);expect(canListPayroll(ctx)).toBe(false);expect(canPostPayroll(ctx)).toBe(false);
   expect(financeCompanyScope(ctx,"accounts.view")).toEqual({organizationId:org,_id:{$in:[]}});
   const all={...ctx,membership:{...ctx.membership,siteAccess:"all" as const}};
-  expect(canPostPayroll(all)).toBe(true);expect(canListLedger({...all,permissions:["ledger.view"]})).toBe(false);
+  expect(canPostPayroll(all)).toBe(true);expect(canPostPayroll({...all,permissions:["payroll.view","payroll.post"]})).toBe(true);expect(canListLedger({...all,permissions:["ledger.view"]})).toBe(false);
  });
  it("accepts only bank credits/debits in the simplified form and reconciles legacy transfers by selected account",()=>{
-  const simple={organizationId:org,recordId:"",revision:"0",creationKey:key,accountId:account,kind:"in",amount:"100.05",date:"2024-02-29",note:"Deposit"};
+  const simple={organizationId:org,recordId:"",revision:"0",creationKey:key,accountId:account,kind:"in",amount:"100.05",date:"2024-02-29",title:"Deposit",note:"Deposit"};
   expect(bankEntryInput.parse(simple).amount).toBe(10005);
   expect(bankEntryInput.safeParse({...simple,kind:"transfer"}).success).toBe(false);
   expect(bankEntryInput.safeParse({...simple,amount:"0.001"}).success).toBe(false);

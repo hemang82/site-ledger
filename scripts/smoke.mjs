@@ -81,7 +81,7 @@ try {
             // Client translation dictionaries are serialized in Next.js script tags for all
             // locales/roles. Check rendered controls separately; still check raw HTML/RSC for private account data.
             const rendered=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"");
-            if(path.includes("date=2024-03-15")){assert.match(rendered,/Record Upad with Hajari/);assert.match(rendered,/New Upad/);assert.match(rendered,/160\.50/);assert.match(rendered,/QA HDFC/);assert.match(rendered,/QA SBI/);}
+            if(path.includes("date=2024-03-15")){assert.match(rendered,/Record Upad with Hajari/);assert.match(rendered,/New Upad/);assert.match(rendered,/160\.50/);assert.doesNotMatch(rendered,/QA HDFC|QA SBI/);}
             if(email==="qa-staff@example.invalid"){assert.doesNotMatch(rendered,/Record Upad with Hajari|New Upad|Upad paid on this date|Already paid on this date/);assert.doesNotMatch(html,/QA HDFC|QA SBI/);}
             if(email==="qa-owner-a@example.invalid"){
               if(path.includes("date=2024-04-01")){
@@ -99,6 +99,8 @@ try {
           if(email==="qa-staff@example.invalid"){assert.equal(finance.status,403);}
           else {
             assert.equal(finance.status,200);const ledgerCsv=await finance.text();assert.match(ledgerCsv,/QA material shop/);assert.doesNotMatch(ledgerCsv,/Site \/ project|QA Hidden entry/);
+            const xlsx=await fetch(origin+"/api/finance/export?account="+hdfc._id+"&format=xlsx&from=2024-03-01&to=2024-03-31",{headers:{Cookie:cookie},redirect:"manual"});assert.equal(xlsx.status,200);const bytes=Buffer.from(await xlsx.arrayBuffer());assert.equal(bytes.readUInt32LE(0),0x04034b50);
+            const printable=await fetch(origin+"/api/finance/export?account="+hdfc._id+"&format=print",{headers:{Cookie:cookie},redirect:"manual"});assert.equal(printable.status,200);assert.match(await printable.text(),/QA material shop/);
             const sbi=await db.collection("finance_accounts").findOne({name:"QA SBI",organizationId:org._id});
             const other=await fetch(origin+"/workspace/ledger?account="+sbi._id,{headers:{Cookie:cookie},redirect:"manual"});
             assert.equal(other.status,200);const otherHtml=await other.text();assert.match(otherHtml,/QA SBI/);assert.doesNotMatch(otherHtml,/QA material shop/);

@@ -26,7 +26,7 @@ export const accountInput=z.object({...identity,name:nameSchema(120),type:z.enum
 export const activeInput=z.object({organizationId:id,recordId:id,revision:revisionInput,active:z.enum(["true","false"]).transform(v=>v==="true")});
 export const categoryInput=z.object({...identity,name:nameSchema(80),kind:z.enum(["in","out"])});
 export const entryInput=z.object({...identity,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),source:z.enum(["manual","worker"]),kind:z.enum(entryKinds),date:dateOnlySchema,amount:paiseSchema,
- accountId:id,toAccountId:optionalId,siteId:optionalId,category:z.union([z.enum(categoryCodes),id]),party:cleanText(120).default(""),reference:cleanText(100).default(""),note:cleanText(500).default(""),
+ accountId:id,toAccountId:optionalId,siteId:optionalId,category:z.union([z.enum(categoryCodes),id]),title:cleanText(120).default(""),party:cleanText(120).default(""),reference:cleanText(100).default(""),note:cleanText(500).default(""),
  workerId:optionalId,paymentType:z.union([z.literal(""),z.enum(paymentTypes)]),mode:z.union([z.literal(""),z.enum(workerPaymentModes)]),
 }).superRefine((v,ctx)=>{
  const invalid=(path:string)=>ctx.addIssue({code:"custom",path:[path],message:"Invalid entry relation"});
@@ -43,7 +43,7 @@ export const entryInput=z.object({...identity,creationKey:z.uuidv4().transform(v
  }else if(v.workerId||v.paymentType||v.mode)invalid("workerId");
 });
 // The simplified bank statement accepts only a manual credit/debit (or a safe correction).
-export const bankEntryInput=z.object({...identity,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),kind:z.enum(["in","out"]),date:dateOnlySchema,amount:paiseSchema,accountId:id,note:cleanText(500).default("")});
+export const bankEntryInput=z.object({...identity,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),kind:z.enum(["in","out"]),date:dateOnlySchema,amount:paiseSchema,accountId:id,title:nameSchema(120),note:cleanText(500).default("")});
 export function bankDirection(entry:{kind:EntryKind;accountId:string;toAccountId:string},accountId:string):"in"|"out"|null{
  if(entry.kind==="transfer")return entry.toAccountId===accountId?"in":entry.accountId===accountId?"out":null;
  return entry.accountId===accountId?entry.kind:null;
@@ -52,7 +52,7 @@ export type FinancialEntryInput=z.infer<typeof entryInput>;
 export function accountPaymentMode(type:AccountType):PaymentMode{return type==="bank"?"bank_transfer":type;}
 export const voidInput=z.object({organizationId:id,recordId:id,revision:revisionInput,reason:cleanText(300,3)});
 export function ledgerFeatureAllowed(plan:{features:string[]}|null){return !plan||plan.features.includes("ledger");}
-export function payrollFeatureAllowed(plan:{features:string[]}|null){return !plan||plan.features.includes("ledger")&&plan.features.includes("workers");}
+export function payrollFeatureAllowed(plan:{features:string[]}|null){return !plan||plan.features.includes("workers");}
 export function categoryAllowed(kind:EntryKind,code:string,custom:boolean){
  return kind==="transfer"?code===""&&!custom:code==="custom"?custom:!custom&&(kind==="in"?incomeCategories:expenseCategories).some(v=>v===code);
 }
@@ -63,3 +63,5 @@ export function movementLegs(entry:Movement){
 export function payrollBalance(initial:bigint,earnedBefore:bigint,paidBefore:bigint,earned:bigint,paid:bigint){
  const carried=initial+earnedBefore-paidBefore;return {carried,earned,paid,payable:carried+earned-paid};
 }
+
+export const settlementInput=z.object({organizationId:id,workerId:id,date:dateOnlySchema,creationKey:z.uuidv4().transform(v=>v.toLowerCase()),amount:paiseSchema,expectedDue:z.string().regex(/^\d{1,32}$/),note:cleanText(500).default("")});

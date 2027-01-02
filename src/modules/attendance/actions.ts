@@ -14,9 +14,7 @@ import {attendanceDaySchema,attendanceBulkSchema,allowedAttendanceDate,shiftDate
 import {actorCan,attendanceAnchor,enforceAttendanceFeature} from "./access";
 import {dayRosterFilter,unmarkedPipeline,type DayRecord} from "./read";
 import {canPostPayroll} from "../finance/access";
-import {FinanceAccount} from "../finance/models";
-import {accountPaymentMode} from "../finance/policy";
-import {writeFinancialEntry} from "../finance/entry-write";
+import {writeLabourPayment} from "../finance/labour-write";
 
 function refresh(){for(const path of ["/workspace","/workspace/attendance","/workspace/attendance/report","/workspace/workers","/workspace/payroll","/workspace/accounts","/workspace/ledger"])revalidatePath(path);}
 function errorCode(error:unknown){
@@ -76,9 +74,7 @@ export async function saveAttendance(_:string,form:FormData):Promise<string>{
     if(!actorCan(auth,"attendance.view",upad.siteId))throw new MasterError("no_access");
     const mark=await Attendance.findOne({organizationId:p.organizationId,date:p.date,workerId:upad.workerId,siteId:upad.siteId,revision:expectedRevision}).select("_id").session(session);
     if(!mark)throw new MasterError("attendance_upad_mark_required");
-    const account=await FinanceAccount.findOne({_id:upad.accountId,organizationId:p.organizationId,active:true}).select("type").session(session);
-    if(!account)throw new MasterError("finance_account_unavailable");
-    await writeFinancialEntry(ctx,auth,{organizationId:p.organizationId,recordId:"",revision:0,creationKey:upad.creationKey,source:"worker",kind:"out",date:p.date,amount:upad.amount,accountId:upad.accountId,toAccountId:"",siteId:upad.siteId,category:"labor",party:"",reference:"",note:"",workerId:upad.workerId,paymentType:"upad",mode:accountPaymentMode(account.type)},session);
+    await writeLabourPayment(ctx,auth,{organizationId:p.organizationId,workerId:upad.workerId,siteId:upad.siteId,date:p.date,amount:upad.amount,creationKey:upad.creationKey,type:"upad",note:""},session);
    }
   });
  }catch(error){const code=errorCode(error);return code==="finance_already_saved"?"attendance_upad_conflict":code;}
