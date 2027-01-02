@@ -69,9 +69,8 @@ export async function checkHajariBrowser(origin,cookie,db,org){
   await call("Page.navigate",{url:origin+"/workspace/ledger"});
   await until(()=>evaluate('!!document.querySelector(".erp-row-button")'),"Mobile ERP ledger missing");
   assert(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),"Mobile ERP ledger overflows");
-  await evaluate('document.querySelector(".erp-row-button").click()');
-  await until(()=>evaluate('!!document.querySelector(".erp-dialog[open]")'),"Transaction modal did not open");
-  assert(await evaluate('document.querySelector(".erp-dialog[open]").textContent.includes("Transaction Date")||document.querySelector(".erp-dialog[open]").textContent.includes("Date")'),"Transaction date missing");
+  await until(()=>evaluate('(()=>{if(document.querySelector(".erp-dialog[open]"))return true;document.querySelector(".erp-row-button")?.click();return !!document.querySelector(".erp-dialog[open]")})()'),"Transaction modal did not open");
+  assert(await evaluate('(()=>{const d=[...document.querySelectorAll(".erp-dialog[open] dt")].find(x=>x.textContent.trim().toLowerCase()==="transaction date");return !!d&&/\\d{2} [A-Za-z]{3} \\d{4}/.test(d.nextElementSibling.textContent)})()'),"Transaction date label/value missing");
   await evaluate('document.querySelector(".erp-dialog[open] button").click()');
   await call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await delay(200);

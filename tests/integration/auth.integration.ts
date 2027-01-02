@@ -972,6 +972,20 @@ describe("Contractor daily trade-group register",()=>{
   expect(report.tradeKeys).toContain("helper");
   expect(report.records[0]).toMatchObject({tradeKey:"centering",rateSnapshotPaise:90025,tradeFallback:false});
   expect((await get("helper",1,50,next)).rows.map(r=>r.name)).toEqual([centering.name,majoor.name]);
+  // Next day earns new wages after a completed settlement; an unrelated bank entry cannot alter this balance.
+  const updatedCentering=await Worker.findById(centering._id).orFail();
+  expect(await saveAttendance("",form({organizationId,date:next,rows:JSON.stringify([row(updatedCentering,"P")]),upads:"[]"}))).toBe("attendance_saved");
+  const dueAfter=async()=> (await payrollDetails(ctx,String(centering._id),"1900-01-01",next,1,25))?.balance.payable;
+  expect(await dueAfter()).toBe(BigInt(80000));
+  const {saveBankEntry,voidFinancialEntry}=await import("@/modules/finance/actions");
+  const bank=bankBefore.find(a=>a.name==="QA Zeta Bank")!;
+  const manualKey=randomUUID();
+  expect(await saveBankEntry("",form({organizationId,recordId:"",revision:"0",creationKey:manualKey,kind:"out",date:next,amount:"10.25",accountId:bank.id,title:"QA independent bank expense",note:"No labour relation"}))).toBe("finance_entry_saved");
+  expect(await dueAfter()).toBe(BigInt(80000));
+  const manual=await LedgerEntry.findOne({organizationId,creationKey:manualKey}).orFail();
+  expect(await voidFinancialEntry("",form({organizationId,recordId:String(manual._id),revision:"1",reason:"QA reverse test-only bank expense"}))).toBe("finance_entry_voided");
+  expect(await dueAfter()).toBe(BigInt(80000));
+
   // Old deployed records did not have a trade snapshot. Display a labelled current-trade fallback.
   const mark=await Attendance.findOne({organizationId,date:day,workerId:majoor._id}).orFail();
   await Attendance.collection.updateOne({_id:mark._id},{$unset:{tradeKeySnapshot:""}});
