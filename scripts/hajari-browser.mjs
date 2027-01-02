@@ -68,7 +68,11 @@ export async function checkHajariBrowser(origin,cookie,db,org){
   assert(desktop.width>=1200&&desktop.scroll<=desktop.width+1,"Desktop register has horizontal overflow");
   console.log("PASS real Chrome: 390px mobile Hajari status + Upad save, MongoDB and ledger record, same-row refresh, 1440px desktop layout");
  }finally{
-  cdp?.socket.close();if(browser.exitCode===null){const exited=once(browser,"exit");browser.kill("SIGTERM");await Promise.race([exited,delay(3000)]);}
-  rmSync(dir,{recursive:true,force:true});
+  // Close gracefully first so profile/Crashpad subprocesses can finish writing.
+  if(cdp?.socket.readyState===WebSocket.OPEN)await cdp.send("Browser.close").catch(()=>{});
+  cdp?.socket.close();
+  if(browser.exitCode===null){const exited=once(browser,"exit");browser.kill("SIGTERM");await Promise.race([exited,delay(3000)]);}
+  await delay(300);
+  rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:150});
  }
 }
